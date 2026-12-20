@@ -109,6 +109,35 @@ header {
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
 }
+.pointer-ink {
+  position: relative;
+}
+.pointer-ink > span {
+  pointer-events: none;
+}
+@media (hover: hover) and (forced-colors: none) {
+  @supports (background-clip: text) {
+    .pointer-ink .word {
+      --hues: #ffb329, #fa6b32 35%, #ed4250 68%, #cf316a;
+      background-image: radial-gradient(
+        ellipse 2.6em 1.7em at var(--spot, center),
+        var(--hues)
+      );
+      background-clip: text;
+      transition: color 0.34s cubic-bezier(0.18, 0.84, 0.26, 1);
+    }
+    .dark .pointer-ink .word {
+      --hues: #ffe478, #ffac65 35%, #ff827b 68%, #ff84ae;
+    }
+    .logo .word.prefix {
+      --hues: color-mix(in srgb, var(--ink) 25%, var(--a)), var(--ink) 90%;
+      transition: color 0.4s ease-in-out;
+    }
+    .pointer-ink:hover .word {
+      color: transparent;
+    }
+  }
+}
 .logo {
   gap: 0;
   justify-self: start;
@@ -116,6 +145,10 @@ header {
   font-size: 23px;
   letter-spacing: -0.8px;
   line-height: 1;
+}
+.logo:hover {
+  color: var(--ink);
+  transform: none;
 }
 .logo span:last-child {
   color: var(--brand);
@@ -371,6 +404,30 @@ input:not([type='checkbox']) {
     border 0.18s,
     box-shadow 0.18s;
   min-width: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .field-fold {
+    display: grid;
+    grid-template-rows: 1fr;
+    transition:
+      grid-template-rows 0.28s cubic-bezier(0.22, 0.8, 0.28, 1),
+      opacity 0.2s;
+  }
+  .field-fold > div {
+    min-height: 0;
+  }
+  .field-fold-enter-active > div,
+  .field-fold-leave-active > div {
+    overflow: hidden;
+  }
+  .field-fold-leave-active {
+    pointer-events: none;
+  }
+  .field-fold-enter-from,
+  .field-fold-leave-to {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
 }
 .input:focus-within,
 input:not([type='checkbox']):focus {
@@ -737,23 +794,6 @@ form .check,
 .row b {
   text-align: right;
 }
-.event {
-  padding: 21px 10px;
-  justify-content: flex-start;
-}
-.event:hover {
-  background: var(--minor);
-  transform: translateY(-2px);
-  border-radius: 12px;
-}
-.event b,
-.event small {
-  display: block;
-  text-align: left;
-}
-.event:last-child {
-  border: 0;
-}
 .tag,
 .success,
 .warning {
@@ -1093,13 +1133,6 @@ dialog .warning {
   .row {
     font-size: 13px;
   }
-  .event {
-    padding-inline: 0;
-    gap: 6px;
-  }
-  .event .symbol {
-    display: none;
-  }
   h2 {
     font-size: 17px;
   }
@@ -1322,9 +1355,6 @@ input:not([type='checkbox'])[aria-invalid='true'] {
   gap: 8px;
   flex-wrap: wrap;
 }
-.event-name {
-  margin-bottom: 3px;
-}
 .mine {
   font-size: 12px;
   color: var(--ok);
@@ -1332,7 +1362,4 @@ input:not([type='checkbox'])[aria-invalid='true'] {
   border-radius: 6px;
   padding: 3px 8px;
   gap: 5px;
-}
-.event .tag {
-  flex: none;
 }

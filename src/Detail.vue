@@ -69,7 +69,7 @@ import Compare from './Compare.vue'
 import { modeLabel, timingLabel, waitLabel } from './drawTiming'
 import Publications from './Publications.vue'
 import { guideLink } from './guideSteps'
-import { drawLocation } from './drawLinks'
+import { drawLocation, sourceURL } from './drawLinks'
 import { drawURL } from '../core/notices.ts'
 const { id, anchor, manage } = defineProps<{
   id: string
@@ -175,12 +175,7 @@ const upcoming = computed(
   () => current.value < (e.value?.rules.filters?.start || 0),
 )
 
-const source = computed(
-  () =>
-    (e.value?.rules.source.startsWith('BV')
-      ? 'https://www.bilibili.com/video/'
-      : 'https://t.bilibili.com/') + e.value?.rules.source,
-)
+const source = computed(() => (e.value ? sourceURL(e.value.rules.source) : ''))
 const noComments = computed(() => reactionsOnly(e.value?.rules.filters))
 function sample() {
   const rules = e.value!.rules
@@ -715,45 +710,6 @@ function compute() {
         )
       }}
     </div>
-    <div class="origin-note" :class="{ server: e.rules.collection }">
-      <b
-        ><Fingerprint :size="17" />{{ t('名单来源', 'List source') }} ·
-        {{
-          e.rules.collection
-            ? t('服务器直接采集', 'Server collection')
-            : report?.method === 'extension'
-              ? t('本地插件（主办方声明）', 'Extension (host reported)')
-              : report?.method === 'import'
-                ? t('手动导入（主办方声明）', 'File import (host reported)')
-                : t('主办方提交', 'Host submission')
-        }}</b
-      >
-      <span>{{
-        e.rules.collection
-          ? t(
-              'BiliFairDraw 服务器按公开规则筛选并锁定名单，主办方不能增删记录。',
-              'BiliFairDraw applies the published rules and locks the list on the server. The host cannot edit entries.',
-            )
-          : t(
-              '由主办方在本机采集或导入，服务器未独立核实原始记录。',
-              'The host collects or imports records locally. The server does not independently verify the source.',
-            )
-      }}</span>
-      <small v-if="e.rules.collection && report?.collected && e.snapshot">
-        {{
-          report.authenticated
-            ? t('已登录 B 站采集', 'Signed-in collection')
-            : t('访客采集', 'Guest collection')
-        }}
-        · {{ time(report.collected) }} · {{ t('原始记录', 'Records') }}
-        {{ report.raw }} · {{ t('入选', 'Eligible') }} {{ list.length }}
-      </small>
-      <small
-        v-if="e.rules.collection && report?.attempts && report.attempts > 1"
-        >{{ t('采集次数', 'Collection attempts') }} ·
-        {{ report.attempts }}</small
-      >
-    </div>
     <div class="layout">
       <div class="stack">
         <section v-if="e.result" class="panel body">
@@ -825,8 +781,8 @@ function compute() {
                   )
                 : owner
                   ? t(
-                      '名单已锁定。请在原帖评论区置顶公示，提醒观众在开奖前保存快照。',
-                      'List locked. Pin the notice on the original post and ask viewers to save a snapshot before the draw.',
+                      '名单已锁定。建议在原帖评论区置顶公示，提醒观众在开奖前保存快照。',
+                      'List locked. We recommend pinning a notice on the original post so viewers can save a snapshot before the draw.',
                     )
                   : t(
                       '名单已锁定，建议在开奖前保存快照。',
@@ -849,7 +805,7 @@ function compute() {
               :to="guideLink(4, !owner)"
               >{{
                 owner
-                  ? t('为什么要公示？', 'Why pin a notice?')
+                  ? t('为什么建议公示？', 'Why pin a notice?')
                   : t('如何核对名单？', 'How do I check the list?')
               }}<ExternalLink
             /></RouterLink>
@@ -905,7 +861,6 @@ function compute() {
           </p>
         </section>
         <section
-          v-if="(owner && !e.snapshot) || list.length"
           class="panel body participants"
           :class="{ collect: owner && !e.snapshot }"
         >
@@ -1065,15 +1020,62 @@ function compute() {
               }}
             </p>
           </template>
-          <h2 v-if="e.snapshot">
-            <Users :size="20" />{{ t('公示名单', 'Public list') }} ·
-            {{ list.length }}
-            {{
-              e.rules.filters?.keep === 'all'
-                ? t('条', 'entries')
-                : t('人', 'people')
-            }}
+          <h2 v-if="!owner || e.snapshot">
+            <Users :size="20" />{{ t('公示名单', 'Public list') }}
+            <template v-if="e.snapshot">
+              · {{ list.length }}
+              {{
+                e.rules.filters?.keep === 'all'
+                  ? t('条', 'entries')
+                  : t('人', 'people')
+              }}
+            </template>
+            <template v-else> · {{ t('未锁定', 'Not locked') }}</template>
           </h2>
+          <div class="origin-note" :class="{ server: e.rules.collection }">
+            <b
+              ><Fingerprint :size="17" />{{ t('名单来源', 'List source') }} ·
+              {{
+                e.rules.collection
+                  ? t('服务器直接采集', 'Server collection')
+                  : report?.method === 'extension'
+                    ? t('本地插件（主办方声明）', 'Extension (host reported)')
+                    : report?.method === 'import'
+                      ? t(
+                          '手动导入（主办方声明）',
+                          'File import (host reported)',
+                        )
+                      : t('主办方提交', 'Host submission')
+              }}</b
+            >
+            <span>{{
+              e.rules.collection
+                ? t(
+                    'BiliFairDraw 服务器按公开规则筛选并锁定名单，主办方不能增删记录。',
+                    'BiliFairDraw applies the published rules and locks the list on the server. The host cannot edit entries.',
+                  )
+                : t(
+                    '由主办方在本机采集或导入，服务器未独立核实原始记录。',
+                    'The host collects or imports records locally. The server does not independently verify the source.',
+                  )
+            }}</span>
+            <small v-if="e.rules.collection && report?.collected && e.snapshot">
+              {{
+                report.authenticated
+                  ? t('已登录 B 站采集', 'Signed-in collection')
+                  : t('访客采集', 'Guest collection')
+              }}
+              · {{ time(report.collected) }} · {{ t('原始记录', 'Records') }}
+              {{ report.raw }} · {{ t('入选', 'Eligible') }} {{ list.length }}
+            </small>
+            <small
+              v-if="
+                e.rules.collection && report?.attempts && report.attempts > 1
+              "
+              >{{ t('采集次数', 'Collection attempts') }} ·
+              {{ report.attempts }}</small
+            >
+          </div>
           <Participants
             v-if="list.length"
             :event="e"
@@ -1264,8 +1266,8 @@ function compute() {
   align-items: center;
   flex-wrap: wrap;
   gap: 5px 14px;
-  margin: 12px 0 20px;
-  font-size: 14px;
+  margin-top: 12px;
+  font-size: 13px;
   color: var(--muted);
   line-height: 1.65;
 }

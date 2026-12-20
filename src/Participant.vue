@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { Copy, ExternalLink, ChevronDown, UserRound } from 'lucide-vue-next'
 import type { Entry } from '../core/protocol.ts'
 import type { Profile } from '../core/filters.ts'
+import { sourceURL } from './drawLinks'
 import { copy, t, time } from './ui'
 
 const props = defineProps<{
@@ -20,15 +21,7 @@ watch(
   () => (failed.value = false),
 )
 const space = computed(() => 'https://space.bilibili.com/' + props.entry.uid)
-const link = computed(
-  () =>
-    (props.source.startsWith('BV')
-      ? 'https://www.bilibili.com/video/'
-      : 'https://t.bilibili.com/') +
-    props.source +
-    '#reply' +
-    props.entry.id,
-)
+const link = computed(() => sourceURL(props.source) + '#reply' + props.entry.id)
 </script>
 <template>
   <article class="person" :class="{ 'winner-card': award, reserve }">

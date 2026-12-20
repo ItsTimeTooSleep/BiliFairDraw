@@ -267,7 +267,14 @@ try {
         done: true,
         size: 100,
       },
-      { size: 10 },
+      {
+        size: 10,
+        rules: {
+          ...fixtureRules,
+          source: 'BV1eAtYzqEnK',
+          collection: 'server',
+        },
+      },
       { size: 10, reviewing: true },
       { rules: { ...fixtureRules, changes: [{ after: cutoff }] } },
       { rules: { ...fixtureRules, cutoff: clock - 1 } },
@@ -333,13 +340,59 @@ try {
               '未开始',
             ],
       )
+      const rowsOnPage = page.locator('.event')
+      const row = rowsOnPage.first()
+      const post = row.locator('.entry-link')
+      assert.equal(
+        await post.getAttribute('href'),
+        'https://t.bilibili.com/' + fixtureRules.source,
+      )
+      assert.equal(await post.getAttribute('target'), '_blank')
+      assert.equal(
+        await rowsOnPage.nth(2).locator('.entry-link').getAttribute('href'),
+        'https://www.bilibili.com/video/BV1eAtYzqEnK',
+      )
+      assert.doesNotMatch(
+        (await rowsOnPage.allInnerTexts()).join(' '),
+        /主办方提交|服务器采集|Host submission|Server collection/,
+      )
+      assert.match(
+        await row.innerText(),
+        mobile ? /1 winner/ : /帆布包 · 抽取 1 人/,
+      )
+      assert.match(await row.innerText(), mobile ? /Entries close/ : /参与截止/)
+      // The page itself slides in. Measure only the row's hover response.
+      await page
+        .locator('main > .enter')
+        .evaluate((el) =>
+          Promise.all(
+            el.getAnimations().map((animation) => animation.finished),
+          ),
+        )
+      const beforeHover = await row.boundingBox()
+      await post.hover()
+      assert.deepEqual(await row.boundingBox(), beforeHover)
+      assert.equal(
+        await row.evaluate((el) => getComputedStyle(el).transform),
+        'none',
+      )
+      await row.locator('.event-title').focus()
+      await page.keyboard.press('Tab')
+      assert.ok(await post.evaluate((el) => el === document.activeElement))
+      await page.mouse.move(0, 0)
+      await post.blur()
       await snap(mobile ? 'statuses-mobile-dark' : 'statuses')
       await fit()
       const palette = await Promise.all(
         (await tags.all()).map((tag) => tag.evaluate(colors)),
       )
       for (const [i, event] of [active, drawn, closing].entries()) {
-        await page.goto(drawURL(event, plainURL))
+        if (event === active) {
+          await row.locator('.event-title').click()
+          await page.waitForURL(drawURL(event, plainURL))
+        } else await page.goto(drawURL(event, plainURL))
+        await page.locator('.participants h2 + .origin-note').waitFor()
+        assert.equal(await page.locator('.origin-note').count(), 1)
         const badge = page.locator('.headline .tag')
         if (event === closing) {
           assert.equal(await badge.innerText(), mobile ? 'Closing' : '正在截止')
@@ -405,6 +458,37 @@ try {
     })
   const fields = ['listHash', 'digest', 'round', 'seed']
   await page.locator('.language').click()
+  const logo = page.locator('header .logo')
+  const logoBox = await logo.boundingBox()
+  await logo.hover({ position: { x: 58, y: 16 } })
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('.logo .word')].every(
+      (el) =>
+        getComputedStyle(el).color === 'rgba(0, 0, 0, 0)' &&
+        getComputedStyle(el).backgroundClip === 'text',
+    ),
+  )
+  const glow = () =>
+    logo
+      .locator('.word')
+      .last()
+      .evaluate((el) => getComputedStyle(el).backgroundImage)
+  const prefix = logo.locator('.prefix')
+  const prefixGlow = await prefix.evaluate(
+    (el) => getComputedStyle(el).backgroundImage,
+  )
+  assert.ok(
+    prefixGlow.includes(
+      await logo.evaluate((el) => getComputedStyle(el).color),
+    ),
+  )
+  await logo.screenshot({ path: join(work, 'logo-prefix.png') })
+  const firstGlow = await glow()
+  assert.match(firstGlow, /radial-gradient/)
+  await logo.hover({ position: { x: 130, y: 16 } })
+  assert.notEqual(await glow(), firstGlow)
+  assert.deepEqual(await logo.boundingBox(), logoBox)
+  await logo.screenshot({ path: join(work, 'logo-hover.png') })
   const promise = page.locator('.promise')
   assert.equal((await promise.innerText()).trim(), 'anyone can verify')
   assert.match(
@@ -898,7 +982,40 @@ try {
     '_blank',
   )
   await see('快速开奖 · 30 秒')
-  await page.getByRole('button', { name: '自定义时长' }).click()
+  async function checkFold(open, close, selector) {
+    const field = page.locator(selector)
+    await field.evaluate((el) => {
+      el.addEventListener('transitionrun', (event) => {
+        if (
+          event.propertyName === 'grid-template-rows' &&
+          event.target.matches('.field-fold')
+        )
+          el.dataset.fold = event.target.classList.contains(
+            'field-fold-leave-active',
+          )
+            ? 'closing'
+            : 'opening'
+      })
+    })
+    await open.press('Enter')
+    await page
+      .locator(
+        selector +
+          '[data-fold="opening"] .field-fold:not(.field-fold-enter-active)',
+      )
+      .waitFor()
+    await close.press('Enter')
+    await page
+      .locator(selector + '[data-fold="closing"]:not(:has(.field-fold))')
+      .waitFor()
+    await open.click()
+  }
+  await checkFold(
+    page.getByRole('button', { name: '自定义时长' }),
+    page.getByRole('button', { name: '收起设置' }),
+    '.timing',
+  )
+  await see('不公示也能正常开奖')
   await waitSeconds.fill('14')
   await page.getByText('下一步').click()
   await see('等待时长须在 15 秒')
@@ -929,7 +1046,11 @@ try {
   const customTime = page
     .getByLabel('参与截止时间', { exact: true })
     .and(page.locator('input'))
-  await page.getByRole('button', { name: '指定时间' }).click()
+  await checkFold(
+    page.getByRole('button', { name: '指定时间' }),
+    closeNow,
+    '.closing:not(.collection-choice)',
+  )
   const slider = () =>
     page
       .locator('.closing:not(.collection-choice) .closing-options')
@@ -937,6 +1058,12 @@ try {
   assert.notEqual(await slider(), '0s')
   await page.emulateMedia({ reducedMotion: 'reduce' })
   assert.equal(await slider(), '0s')
+  assert.equal(
+    await page
+      .locator('.closing .field-fold')
+      .evaluate((el) => getComputedStyle(el).transitionDuration),
+    '0s',
+  )
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.getByRole('button', { name: '选择参与截止时间' }).click()
   const calendar = page.getByRole('dialog', { name: '参与截止时间' })
@@ -1758,8 +1885,14 @@ try {
   await page.getByText('添加奖品', { exact: true }).click()
   await page.locator('.extra .remove').last().click()
   await page.getByRole('button', { name: '自定义时长' }).click()
+  await page
+    .locator('.timing .field-fold:not(.field-fold-enter-active)')
+    .waitFor()
   await waitMinutes.fill('1')
   await waitSeconds.fill('15')
+  assert.equal(await waitMinutes.inputValue(), '1')
+  assert.equal(await waitSeconds.inputValue(), '15')
+  await see('快速开奖 · 1 分钟 15 秒')
   const reserves = page.locator('#reserves')
   await reserves.fill('998')
   await page.getByText('下一步').click()

@@ -11,26 +11,11 @@ import {
 import ProofStory from './ProofStory.vue'
 import GuideTrail from './GuideTrail.vue'
 import DrawMachine from './DrawMachine.vue'
+import { followPointer } from './followPointer'
 import { vReveal } from './reveal'
 import { t } from './ui'
 import ExtensionHelp from './ExtensionHelp.vue'
 const story = ref<InstanceType<typeof ProofStory>>()
-
-function followPointer(event: PointerEvent) {
-  if (event.pointerType === 'touch') return
-  const heading = event.currentTarget as HTMLElement
-  const { offsetX, offsetY } = event
-  // Anchor one highlight across the individual animated words in either language.
-  const words = [...heading.querySelectorAll<HTMLElement>('.word')]
-  const origins = words.map((word) => [
-    offsetX - word.offsetLeft,
-    offsetY - word.offsetTop,
-  ])
-  words.forEach((word, i) => {
-    const [x, y] = origins[i]
-    word.style.setProperty('--spot', x + 'px ' + y + 'px')
-  })
-}
 </script>
 
 <template>
@@ -47,7 +32,7 @@ function followPointer(event: PointerEvent) {
             t('B 站抽奖，', 'Bilibili draws')
           }}</span>
           <span
-            class="promise"
+            class="promise pointer-ink"
             @pointerenter="followPointer"
             @pointermove="followPointer"
           >
@@ -294,32 +279,11 @@ h1 {
 .promise {
   display: inline-block;
   white-space: nowrap;
-  position: relative;
   color: var(--headline);
 }
 .word {
   display: inline-block;
   white-space: pre;
-  pointer-events: none;
-}
-@media (hover: hover) and (forced-colors: none) {
-  @supports (background-clip: text) {
-    .word {
-      --hues: #ffb329, #fa6b32 35%, #ed4250 68%, #cf316a;
-      background-image: radial-gradient(
-        ellipse 2.6em 1.7em at var(--spot, center),
-        var(--hues)
-      );
-      background-clip: text;
-      transition: color 0.34s var(--settle);
-    }
-    :global(.dark .promise .word) {
-      --hues: #ffe478, #ffac65 35%, #ff827b 68%, #ff84ae;
-    }
-    .promise:hover .word {
-      color: transparent;
-    }
-  }
 }
 .promise svg {
   position: absolute;

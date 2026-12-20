@@ -86,41 +86,49 @@ function label(key: DrawMode) {
         <span class="mark"><Check v-if="mode === key" :size="12" /></span>
       </label>
     </div>
-    <div v-if="expanded" class="edit-row">
-      <span>{{ t('确认名单后等待', 'Wait after confirmation') }}</span>
-      <div class="input units">
-        <input
-          inputmode="numeric"
-          maxlength="4"
-          v-model="waits[mode].minutes"
-          :aria-label="t('等待分钟数', 'Wait minutes')"
-          :aria-invalid="!!error"
-          :aria-describedby="error ? 'wait-error' : undefined"
-        />
-        <span>{{ t('分', 'min') }}</span>
-        <input
-          inputmode="numeric"
-          maxlength="2"
-          v-model="waits[mode].seconds"
-          :aria-label="t('等待秒数', 'Wait seconds')"
-          :aria-invalid="!!error"
-          :aria-describedby="error ? 'wait-error' : undefined"
-        />
-        <span>{{ t('秒', 'sec') }}</span>
+    <Transition name="field-fold">
+      <div v-if="expanded" class="field-fold">
+        <div>
+          <div class="edit-row">
+            <span>{{ t('确认名单后等待', 'Wait after confirmation') }}</span>
+            <div class="input units">
+              <input
+                inputmode="numeric"
+                maxlength="4"
+                v-model="waits[mode].minutes"
+                :aria-label="t('等待分钟数', 'Wait minutes')"
+                :aria-invalid="!!error"
+                :aria-describedby="error ? 'wait-error' : undefined"
+              />
+              <span>{{ t('分', 'min') }}</span>
+              <input
+                inputmode="numeric"
+                maxlength="2"
+                v-model="waits[mode].seconds"
+                :aria-label="t('等待秒数', 'Wait seconds')"
+                :aria-invalid="!!error"
+                :aria-describedby="error ? 'wait-error' : undefined"
+              />
+              <span>{{ t('秒', 'sec') }}</span>
+            </div>
+          </div>
+          <small v-if="error" id="wait-error" class="field-error">{{
+            error
+          }}</small>
+        </div>
       </div>
-    </div>
-    <small v-if="error" id="wait-error" class="field-error">{{ error }}</small>
+    </Transition>
     <small class="advice"
       ><Pin :size="14" /><span
         >{{
-          mode === 'quick' && !customized
+          mode === 'quick' && !expanded
             ? t(
                 '确认名单后只等 30 秒。想让观众有时间核对名单？建议选「公示后开奖」。',
                 'The default wait is only 30 seconds. Choose a notice period to give viewers time to check the list.',
               )
             : t(
-                '确认名单后开始倒计时。请留足时间置顶公示，让观众在开奖前保存快照。',
-                'The countdown starts on confirmation. Allow time to pin the notice and for viewers to save snapshots.',
+                '确认名单后开始倒计时。建议置顶公示，方便观众在开奖前保存快照。不公示也能正常开奖。',
+                'The countdown starts when you confirm the list. We recommend pinning a notice so viewers can save a snapshot. The draw runs either way.',
               )
         }}
         <RouterLink
@@ -128,7 +136,7 @@ function label(key: DrawMode) {
           target="_blank"
           rel="noopener"
           :to="guideLink(4)"
-          >{{ t('为什么要公示？', 'Why pin a notice?') }}</RouterLink
+          >{{ t('为什么建议公示？', 'Why pin a notice?') }}</RouterLink
         ></span
       ></small
     >

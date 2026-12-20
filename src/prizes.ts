@@ -14,7 +14,7 @@ export function prizeTitle(p: Prize, index: number) {
   return p.name || t(`奖项 ${index + 1}`, `Prize ${index + 1}`)
 }
 
-export function prizeSummary(r: Rules) {
+export function prizeSummary(r: Rules, { showWinners = false } = {}) {
   const groups = prizeGroups(r)
   if (groups.length > 1)
     return (
@@ -22,5 +22,8 @@ export function prizeSummary(r: Rules) {
       ' · ' +
       drawCount(r)
     )
-  return r.prize ? r.prize + ' × ' + r.count : drawCount(r)
+  if (!r.prize) return drawCount(r)
+  return showWinners
+    ? r.prize + ' · ' + drawCount(r)
+    : r.prize + ' × ' + r.count
 }

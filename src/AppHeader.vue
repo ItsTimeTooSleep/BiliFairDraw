@@ -11,6 +11,7 @@ import {
   Sun,
 } from 'lucide-vue-next'
 import { t, en, dark } from './ui'
+import { followPointer } from './followPointer'
 import { offline } from './client'
 defineProps<{ section: string }>()
 const nav = computed(
@@ -26,11 +27,16 @@ const nav = computed(
 <template>
   <header>
     <div class="bar">
-      <RouterLink class="logo" to="/"
-        ><span><TicketCheck :size="25" /></span>Bili<span
-          >FairDraw</span
-        ></RouterLink
+      <RouterLink
+        class="logo pointer-ink"
+        aria-label="BiliFairDraw"
+        to="/"
+        @pointerenter="followPointer"
+        @pointermove="followPointer"
       >
+        <span><TicketCheck :size="25" /></span>
+        <span class="word prefix">Bili</span><span class="word">FairDraw</span>
+      </RouterLink>
       <nav v-if="!offline" :aria-label="t('主导航', 'Main navigation')">
         <RouterLink
           v-for="[name, label, Icon] of nav"

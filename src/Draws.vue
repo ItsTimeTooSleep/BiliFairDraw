@@ -12,6 +12,7 @@ import {
   Gift,
   Layers,
   ChevronRight,
+  ExternalLink,
   Search,
   RefreshCw,
   Plus,
@@ -19,7 +20,7 @@ import {
 import { t, time, error } from './ui'
 import { request } from './client'
 import { type Event, now, atRound } from '../core/protocol.ts'
-import { drawLocation, ownsDraw } from './drawLinks'
+import { drawLocation, ownsDraw, sourceURL } from './drawLinks'
 import { prizeSummary } from './prizes'
 import DrawStatus from './DrawStatus.vue'
 const source = String(useRoute().query.source ?? '')
@@ -125,30 +126,40 @@ onMounted(load)
         {{ t('重新加载', 'Retry') }}
       </button>
     </div>
-    <RouterLink
-      v-else
-      v-for="e of filtered"
-      :key="e.id"
-      class="row event"
-      :to="drawLocation(e, ownsDraw(e.id))"
-      ><div class="symbol"><Gift /></div>
-      <div class="grow">
-        <div class="event-name">
-          <b>{{ e.rules.title }}</b><span class="mine" v-if="ownsDraw(e.id)"
-            ><UserRoundCheck :size="14" />{{ t('我发起的', 'My draw') }}</span
-          >
-        </div>
-        <small
-          >{{
-            e.rules.collection
-              ? t('服务器采集', 'Server collection')
-              : t('主办方提交', 'Host submission')
-          }}
-          · {{ prizeSummary(e.rules) }} ·
-          {{ e.round ? t('开奖', 'Draw') : t('参与截止', 'Entries close') }}
-          {{ time(e.round ? atRound(e.round) : e.rules.cutoff) }}</small
-        >
+    <div v-else v-for="e of filtered" :key="e.id" class="row event">
+      <div class="symbol"><Gift /></div>
+      <div class="event-name">
+        <RouterLink class="event-title" :to="drawLocation(e, ownsDraw(e.id))">
+          {{ e.rules.title }}
+        </RouterLink>
+        <span class="mine" v-if="ownsDraw(e.id)">
+          <UserRoundCheck :size="14" />{{ t('我发起的', 'My draw') }}
+        </span>
       </div>
+      <small class="event-meta">
+        <a
+          class="text entry-link"
+          :href="sourceURL(e.rules.source)"
+          :title="sourceURL(e.rules.source)"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <span
+            >{{
+              e.rules.source.startsWith('BV')
+                ? t('视频', 'Video')
+                : t('动态', 'Post')
+            }}
+            {{ e.rules.source }}</span
+          >
+          <ExternalLink :size="14" aria-hidden="true" />
+        </a>
+        <span>{{ prizeSummary(e.rules, { showWinners: true }) }}</span>
+        <span>
+          {{ e.round ? t('开奖', 'Draw') : t('参与截止', 'Entries close') }}
+          {{ time(e.round ? atRound(e.round) : e.rules.cutoff) }}
+        </span>
+      </small>
       <DrawStatus
         compact
         :rules="e.rules"
@@ -156,8 +167,10 @@ onMounted(load)
         :reviewing="e.reviewing"
         :drawn="e.done"
         :expired="e.expired"
-        :frozen="!!e.size" /><ChevronRight
-    /></RouterLink>
+        :frozen="!!e.size"
+      />
+      <ChevronRight class="chevron" />
+    </div>
     <button class="text" v-if="next" :disabled="loading" @click="load(true)">
       {{ t('加载更早的活动', 'Load earlier draws') }}
     </button>
@@ -169,7 +182,78 @@ onMounted(load)
   border-bottom: 2px dashed var(--edge);
 }
 
+.event {
+  position: relative;
+  display: grid;
+  grid-template:
+    'icon title status arrow' auto
+    'icon meta status arrow' auto / auto minmax(0, 1fr) auto auto;
+  gap: 4px 12px;
+  padding: 21px 10px;
+  transition: background-color 0.2s;
+}
+.event:hover {
+  background-color: var(--minor);
+}
+.event:last-child {
+  border-bottom: 0;
+}
+.symbol {
+  grid-area: icon;
+}
+.event-name {
+  grid-area: title;
+}
+.event-title {
+  min-width: 0;
+  font-weight: 700;
+}
+.event a {
+  transform: none;
+}
+/* Keep the whole row clickable without nesting the Bilibili link. */
+.event-title::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.event-meta {
+  grid-area: meta;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 18px;
+}
+.entry-link {
+  position: relative;
+  gap: 4px;
+}
+.entry-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.tag {
+  grid-area: status;
+}
+.chevron {
+  grid-area: arrow;
+  color: var(--muted);
+}
 @media (max-width: 570px) {
+  .event {
+    grid-template:
+      'title status' auto
+      'meta meta' auto / minmax(0, 1fr) fit-content(45%);
+    gap: 8px;
+    padding: 16px 0;
+  }
+  .event-meta {
+    gap: 2px 12px;
+  }
+  .symbol,
+  .chevron {
+    display: none;
+  }
   .filters-bar .primary {
     padding: 0 10px;
     gap: 4px;

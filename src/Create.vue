@@ -403,13 +403,18 @@ async function submit() {
                 <CalendarClock :size="16" />{{ t('指定时间', 'Set a time') }}
               </button>
             </div>
-            <DateTimeField
-              v-if="form.cutoff !== null"
-              :error="errors.cutoff"
-              required
-              :label="t('参与截止时间', 'Participation closes')"
-              v-model="form.cutoff"
-            />
+            <Transition name="field-fold">
+              <div v-if="form.cutoff !== null" class="field-fold">
+                <div>
+                  <DateTimeField
+                    :error="errors.cutoff"
+                    required
+                    :label="t('参与截止时间', 'Participation closes')"
+                    v-model="form.cutoff"
+                  />
+                </div>
+              </div>
+            </Transition>
             <small>{{
               form.cutoff === null
                 ? t(
