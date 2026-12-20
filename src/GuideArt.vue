@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GuideMachine from './GuideMachine.vue'
 defineProps<{ step: number }>()
 </script>
 <template>
@@ -114,34 +115,7 @@ defineProps<{ step: number }>()
       </g>
       <use href="#spark" transform="translate(45 74) scale(.57)" />
     </g>
-    <g v-else-if="step === 5">
-      <circle cx="113" cy="91" r="68" fill="#fffefa" />
-      <g class="action capsules">
-        <g
-          v-for="([x, y, angle, color], i) of [
-            [78, 110, 22, '#ff8074'],
-            [147, 107, -17, '#ffcc50'],
-            [112, 79, -25, '#89ddca'],
-            [114, 132, 15, '#ffb5aa'],
-          ]"
-          :key="i"
-          :transform="'translate(' + x + ' ' + y + ') rotate(' + angle + ')'"
-          stroke-width="4"
-        >
-          <circle r="21" fill="#fff2d9" />
-          <path d="M-21 0a21 21 0 0 1 42 0Z" :fill="String(color)" />
-        </g>
-      </g>
-      <path
-        d="M62 142q6-10 16-10h73q10 0 14 9l9 24q3 11-10 11H63q-14-1-10-12Z"
-        fill="#ff8374"
-      />
-      <circle cx="114" cy="154" r="13" fill="#ffda62" stroke-width="4" />
-      <path d="M106 159l15-10M77 39q-14 8-18 24" stroke-width="6" />
-      <path d="M181 90h18v29" stroke-width="9" />
-      <circle cx="199" cy="122" r="11" fill="#8de2cb" />
-      <use href="#spark" transform="translate(185 38) scale(.7)" />
-    </g>
+    <GuideMachine v-else-if="step === 5" />
     <g v-else>
       <g class="action">
         <path
@@ -205,9 +179,6 @@ defineProps<{ step: number }>()
   :is(.lesson, a:hover, a:focus-visible) .lens {
     animation-name: inspect;
   }
-  :is(.lesson, a:hover, a:focus-visible) .capsules {
-    animation-name: tumble;
-  }
   .lesson .flash,
   a:is(:hover, :focus-visible) .flash {
     animation: shine 0.52s 0.35s ease-out backwards;
@@ -240,17 +211,6 @@ defineProps<{ step: number }>()
     }
     68% {
       transform: translate(8px, -5px) rotate(-6deg);
-    }
-  }
-  @keyframes tumble {
-    32% {
-      transform: translateY(-18px) rotate(-32deg);
-    }
-    68% {
-      transform: translateY(-10px) rotate(18deg);
-    }
-    87% {
-      transform: translateY(2px) rotate(-3deg);
     }
   }
   @keyframes jostle {

@@ -470,7 +470,7 @@ try {
     await trail.locator('ol.play').waitFor()
     await fit()
     if (width === 1440) {
-      for (const effect of ['pencil', 'lens', 'capsules']) {
+      for (const effect of ['pencil', 'lens']) {
         const part = trail.locator('.' + effect)
         await part.locator('xpath=ancestor::a').hover()
         assert.notEqual(
@@ -521,6 +521,36 @@ try {
   await guide.locator('.roles a').first().click()
   await see('更新原帖的置顶评论')
   await snap('guide-host')
+  await guide.locator('.index a').nth(4).click()
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector('.guide .mini-machine')
+        ?.getAnimations({ subtree: true }).length === 6,
+  )
+  const machine = guide.locator('.mini-machine')
+  const poses = []
+  for (const ms of [0, 300, 800, 2000]) {
+    poses.push(
+      await machine.evaluate((el, ms) => {
+        for (const track of el.getAnimations({ subtree: true })) {
+          track.pause()
+          track.currentTime = ms + track.effect.getTiming().delay
+        }
+        return [...el.querySelectorAll('.mini-ball, .arm')].map(
+          (part) => getComputedStyle(part).transform,
+        )
+      }, ms),
+    )
+    await guide
+      .locator('.guide-art')
+      .screenshot({ path: join(work, 'guide-machine-' + ms + '.png') })
+  }
+  assert.equal(poses[0].length, 5)
+  assert.notEqual(poses[0][4], poses[1][4])
+  assert.notEqual(poses[0][2], poses[1][2])
+  assert.notEqual(poses[0][1], poses[2][1])
+  assert.notDeepEqual(poses[0], poses[3])
   await guide.locator('.index a').first().click()
   await see('发到原帖评论区并置顶')
   await page.locator('.language').click()
