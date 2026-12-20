@@ -50,6 +50,7 @@ import {
   type Profile,
 } from '../core/filters.ts'
 import Art from './Art.vue'
+import DrawStatus from './DrawStatus.vue'
 import PaperDialog from './PaperDialog.vue'
 import InfoTip from './InfoTip.vue'
 import RuleSummary from './RuleSummary.vue'
@@ -159,25 +160,6 @@ const countdown = computed(() => {
 })
 const upcoming = computed(
   () => current.value < (e.value?.rules.filters?.start || 0),
-)
-const status = computed(() =>
-  !e.value
-    ? ''
-    : pendingReview.value
-      ? t('待核验关注', 'Awaiting follow checks')
-      : e.value.result
-        ? t('已开奖', 'Drawn')
-        : e.value.snapshot
-          ? t('名单已冻结', 'Frozen')
-          : delayed.value
-            ? t('确认已延期', 'Confirmation delayed')
-            : closing.value
-              ? t('正在截止', 'Closing')
-              : current.value <= e.value.rules.cutoff
-                ? upcoming.value
-                  ? t('未开始', 'Upcoming')
-                  : t('进行中', 'Open')
-                : t('等待提交名单', 'Awaiting list'),
 )
 
 const source = computed(
@@ -573,7 +555,14 @@ function compute() {
     <ExtensionHelp v-if="owner" ref="installer" hide-trigger />
     <div class="line headline">
       <h1>{{ e.rules.title }}</h1>
-      <span class="tag">{{ status }}</span>
+      <DrawStatus
+        :rules="e.rules"
+        :current="current"
+        :reviewing="pendingReview"
+        :drawn="!!e.result"
+        :frozen="!!e.snapshot"
+        :closing="closing"
+      />
       <InfoTip
         v-if="owner && !e.snapshot"
         :label="t('管理权限', 'Host access')"

@@ -20,7 +20,7 @@ import { request } from './client'
 import { type Event, now, atRound } from '../core/protocol.ts'
 import { drawLocation, ownsDraw } from './drawLinks'
 import { prizeSummary } from './prizes'
-import { confirmAfter } from '../core/protocol'
+import DrawStatus from './DrawStatus.vue'
 type Summary = Event & { size?: number; done: boolean; reviewing?: boolean }
 const events = ref<Summary[]>([]),
   loading = ref(false),
@@ -118,22 +118,14 @@ onMounted(load)
           {{ time(e.round ? atRound(e.round) : e.rules.cutoff) }}</small
         >
       </div>
-      <span class="tag">{{
-        e.reviewing
-          ? t('待核验关注', 'Checking follows')
-          : e.done
-            ? t('已开奖', 'Drawn')
-            : e.size
-              ? t('已冻结', 'Frozen')
-              : confirmAfter(e.rules) > now()
-                ? t('确认已延期', 'Confirmation delayed')
-                : now() > e.rules.cutoff
-                  ? t('待提交', 'Awaiting list')
-                  : now() < (e.rules.filters?.start || 0)
-                    ? t('未开始', 'Upcoming')
-                    : t('进行中', 'Open')
-      }}</span><ChevronRight
-    /></RouterLink>
+      <DrawStatus
+        compact
+        :rules="e.rules"
+        :current="now()"
+        :reviewing="e.reviewing"
+        :drawn="e.done"
+        :frozen="!!e.size"
+      /><ChevronRight /></RouterLink>
   </section>
 </template>
 <style scoped>

@@ -13,7 +13,7 @@ import {
 } from 'node:fs'
 import { service } from '../../BiliFairDraw-Cloud/service.ts'
 import { notices, drawURL } from '../core/notices.ts'
-import { now, atRound, verify } from '../core/protocol.ts'
+import { now, atRound, verify, register } from '../core/protocol.ts'
 import { timedRules, reviewList } from './review-fixture.ts'
 import signed from './timed-review.json' with { type: 'json' }
 import { example } from '../core/example.ts'
@@ -248,6 +248,95 @@ try {
   await page.goto(plainURL)
   await page.getByText('安装浏览器扩展').first().click()
   await see('下载扩展 ZIP')
+  {
+    const active = register(fixtureRules, clock)
+    const drawn = await example()
+    const closing = register(
+      { ...fixtureRules, source: '91919191920', cutoff: clock },
+      clock,
+    )
+    const rows = [
+      { id: active.id },
+      {
+        id: drawn.id,
+        rules: drawn.rules,
+        rulesHash: drawn.rulesHash,
+        done: true,
+        size: 100,
+      },
+      { size: 10 },
+      { size: 10, reviewing: true },
+      { rules: { ...fixtureRules, changes: [{ after: cutoff }] } },
+      { rules: { ...fixtureRules, cutoff: clock - 1 } },
+      { rules: { ...fixtureRules, filters: { start: clock + 1 } } },
+    ].map((row, i) => ({
+      rules: fixtureRules,
+      rulesHash: active.rulesHash,
+      id: String(i).repeat(64),
+      ...row,
+    }))
+    await page.route(plainURL + '/api/events', (route) =>
+      route.fulfill({ json: rows }),
+    )
+    for (const event of [active, drawn, closing])
+      await page.route(plainURL + '/api/events/' + event.id, (route) =>
+        route.fulfill({ json: event }),
+      )
+    const colors = (el) => [
+      getComputedStyle(el).color,
+      getComputedStyle(el).backgroundColor,
+    ]
+    for (const mobile of [false, true]) {
+      await page.goto(plainURL + '/draws')
+      await page.locator('.event .tag').first().waitFor()
+      if (mobile) {
+        await page.emulateMedia({ reducedMotion: 'reduce' })
+        await page.locator('.language').press('Enter')
+        await page.getByTitle('Toggle dark mode').click()
+        await page.setViewportSize({ width: 320, height: 900 })
+      }
+      const tags = page.locator('.event .tag')
+      assert.deepEqual(
+        await tags.allTextContents(),
+        mobile
+          ? [
+              'Open',
+              'Drawn',
+              'Frozen',
+              'Checking follows',
+              'Confirmation delayed',
+              'Awaiting list',
+              'Upcoming',
+            ]
+          : [
+              '进行中',
+              '已开奖',
+              '已冻结',
+              '待核验关注',
+              '确认已延期',
+              '待提交',
+              '未开始',
+            ],
+      )
+      await snap(mobile ? 'statuses-mobile-dark' : 'statuses')
+      await fit()
+      const palette = await Promise.all(
+        (await tags.all()).map((tag) => tag.evaluate(colors)),
+      )
+      for (const [i, event] of [active, drawn, closing].entries()) {
+        await page.goto(drawURL(event, plainURL))
+        const badge = page.locator('.headline .tag')
+        if (event === closing) {
+          assert.equal(await badge.innerText(), mobile ? 'Closing' : '正在截止')
+          palette.push(await badge.evaluate(colors))
+        } else assert.deepEqual(await badge.evaluate(colors), palette[i])
+      }
+      for (const channel of [0, 1])
+        assert.equal(new Set(palette.map((pair) => pair[channel])).size, 8)
+    }
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+  }
   await page.goto(url)
   await see('扩展已连接')
   await see('给名单留个指纹')
