@@ -94,6 +94,8 @@ const e = shallowRef<Draw>(),
   current = ref(now())
 const display = shallowRef<Profile[]>([])
 const publishProfiles = ref(false)
+// Only the current management view may reuse unpublished names for copying.
+const localNames = shallowRef<ReadonlyMap<string, string>>()
 const controller = shallowRef<AbortController>(),
   progress = ref(0)
 const key = localStorage.getItem('owner.' + id)
@@ -461,6 +463,11 @@ function submit() {
       'mismatch',
     )
     localStorage.setItem('pin.' + id, hash(result))
+    if (!publishProfiles.value) {
+      const names = new Map<string, string>()
+      for (const row of display.value) if (row.name) names.set(row.id, row.name)
+      localNames.value = names
+    }
     e.value = result
     current.value = now()
     clear()
@@ -650,7 +657,11 @@ function compute() {
               }}
             </button>
           </div>
-          <Result detail :event="e" />
+          <Result
+            detail
+            :event="e"
+            :local-names="owner ? localNames : undefined"
+          />
         </section>
         <section class="panel body countdown" v-if="e.snapshot && !e.result">
           <div class="line spread">

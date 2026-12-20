@@ -76,7 +76,7 @@ const link = computed(
       <button
         v-if="award && profile?.name"
         class="mention text"
-        @click="copy('@' + profile.name + ' ')"
+        @click="copy('@' + profile.name)"
       >
         {{ t('复制 @', 'Copy @') }}
       </button>

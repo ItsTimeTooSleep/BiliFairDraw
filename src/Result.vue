@@ -5,6 +5,7 @@ import { entryStatus, awardLabels } from './entryStatus'
 import Participant from './Participant.vue'
 import { drawURL } from '../core/notices.ts'
 import { loadProfiles } from './profiles'
+import { winnerCopy } from './winnerCopy'
 import { reactionsOnly, type Profile } from '../core/filters.ts'
 import RuleSummary from './RuleSummary.vue'
 import { timingLabel } from './drawTiming'
@@ -18,7 +19,6 @@ import {
   Trophy,
   Search,
   ClipboardCopy,
-  AtSign,
   Megaphone,
 } from 'lucide-vue-next'
 import {
@@ -33,6 +33,7 @@ const props = defineProps<{
   event: Event
   pinned?: boolean
   detail?: boolean
+  localNames?: ReadonlyMap<string, string>
 }>()
 const q = ref('')
 const review = computed(() => props.event.result?.review)
@@ -78,6 +79,16 @@ watch(
     })
     profiles.value = new Map()
     missingProfiles.value = false
+    if (props.localNames) {
+      const data = new Map<string, Profile>()
+      for (const { id, uid } of rows) {
+        const name = props.localNames.get(id)
+        if (name) data.set(id, { id, uid, name })
+      }
+      profiles.value = data
+      loadingProfiles.value = false
+      return
+    }
     loadingProfiles.value = !!(props.detail && rows.length)
     if (!loadingProfiles.value) return
     try {
@@ -91,14 +102,26 @@ watch(
   },
   { immediate: true },
 )
-const mentions = computed(() => {
-  const names = new Map<string, string>()
-  for (const row of winners.value) {
-    const name = profiles.value.get(row.id)?.name
-    if (!name) return ''
-    names.set(row.uid, '@' + name)
-  }
-  return [...names.values()].join(' ')
+const formats = computed(() => {
+  const text = winnerCopy(winners.value, profiles.value)
+  if (!text) return []
+  return [
+    {
+      label: t('复制“名字 UID”', 'Copy “Name UID”'),
+      example: t('小明 12345678', 'Alex 12345678'),
+      text: text.names,
+    },
+    {
+      label: t('复制“@名字 UID”', 'Copy “@Name UID”'),
+      example: t('@小明 12345678', '@Alex 12345678'),
+      text: text.mentionsWithUID,
+    },
+    {
+      label: t('复制“@名字 …”', 'Copy “@Name …”'),
+      example: t('@小明 @小红 @小刚', '@Alex @Sam @Jo'),
+      text: text.mentions,
+    },
+  ]
 })
 function announcement() {
   const lines = [t('开奖啦！', 'Results for ') + props.event.rules.title]
@@ -168,24 +191,36 @@ function announcement() {
     </template>
     <slot name="notice" />
     <template v-if="!review?.next">
-      <div class="line batch" v-if="winners.length">
-        <button v-if="mentions" class="text" @click="copy(mentions + ' ')">
-          <AtSign />{{ t('复制全部 @', 'Copy mentions') }}
-        </button>
-        <button
-          v-if="detail"
-          :disabled="loadingProfiles"
-          class="text"
-          @click="copy(announcement())"
+      <div v-if="winners.length" class="copy-tools">
+        <div
+          v-if="formats.length"
+          class="copy-formats"
+          role="group"
+          :aria-label="t('中奖名单一键复制', 'Copy winners')"
         >
-          <Megaphone />{{ t('复制开奖公告', 'Copy announcement') }}
-        </button>
-        <button
-          class="text"
-          @click="copy(winners.map((row) => row.uid).join('\n'))"
-        >
-          <ClipboardCopy />{{ t('复制全部 UID', 'Copy UIDs') }}
-        </button>
+          <div v-for="item in formats" :key="item.label" class="format">
+            <button type="button" @click="copy(item.text)">
+              {{ item.label }}
+            </button>
+            <span>{{ item.example }}</span>
+          </div>
+        </div>
+        <div class="line batch">
+          <button
+            v-if="detail"
+            :disabled="loadingProfiles"
+            class="text"
+            @click="copy(announcement())"
+          >
+            <Megaphone />{{ t('复制开奖公告', 'Copy announcement') }}
+          </button>
+          <button
+            class="text"
+            @click="copy(winners.map((row) => row.uid).join('\n'))"
+          >
+            <ClipboardCopy />{{ t('复制全部 UID', 'Copy UIDs') }}
+          </button>
+        </div>
       </div>
       <p v-if="missingProfiles" class="muted">
         {{ t('暂时无法加载中奖者资料。', 'Winner profiles unavailable.') }}
@@ -353,6 +388,57 @@ function announcement() {
   font-weight: 650;
   gap: 5px;
   min-height: 32px;
+}
+.copy-tools {
+  container-type: inline-size;
+}
+.copy-formats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.format {
+  display: grid;
+  gap: 5px;
+  align-items: center;
+  text-align: center;
+}
+.format button {
+  font-weight: 650;
+  font-size: 14px;
+  line-height: 1.35;
+  color: var(--a);
+  border: 1px solid var(--edge);
+  background: var(--paper);
+  border-radius: 10px;
+  min-height: 40px;
+  padding: 6px;
+}
+.format button:hover {
+  border-color: var(--a);
+  background: var(--wash);
+}
+.format span {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+@container (max-width:480px) {
+  .copy-formats {
+    grid-template-columns: 1fr;
+    gap: 7px;
+    margin-bottom: 8px;
+  }
+  .format {
+    grid-template-columns: minmax(126px, 1fr) minmax(0, 1fr);
+    text-align: left;
+    gap: 12px;
+  }
+  .format button {
+    font-size: 13px;
+    min-height: 38px;
+  }
 }
 .batch {
   gap: 2px 20px;

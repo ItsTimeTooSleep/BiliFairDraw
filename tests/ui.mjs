@@ -1723,9 +1723,15 @@ try {
   )
   const clipboard = () => page.evaluate(() => navigator.clipboard.readText())
   await card.getByText('复制 @').click()
-  assert.equal((await clipboard()).trim(), '@小鸟11')
-  await page.getByText('复制全部 @').click()
-  assert.equal((await clipboard()).trim(), '@小鸟11')
+  assert.equal(await clipboard(), '@小鸟11')
+  for (const [button, expected] of [
+    ['复制“名字 UID”', '小鸟11 11'],
+    ['复制“@名字 UID”', '@小鸟11 11'],
+    ['复制“@名字 …”', '@小鸟11'],
+  ]) {
+    await page.getByRole('button', { name: button, exact: true }).click()
+    assert.equal(await clipboard(), expected)
+  }
   await page.getByText('复制开奖公告').click()
   const announcement = await clipboard()
   assert.ok(
