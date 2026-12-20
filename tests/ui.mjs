@@ -200,6 +200,20 @@ try {
       .filter({ visible: true })
       .first()
       .waitFor()
+  async function checkVerificationTip() {
+    const trigger = page.locator('.result .tip-trigger')
+    const tip = page.getByRole('tooltip')
+    await trigger.hover()
+    await tip
+      .filter({ hasText: '本机已验证签名、名单哈希和中奖排名' })
+      .waitFor()
+    await page.mouse.move(0, 0)
+    await tip.waitFor({ state: 'hidden' })
+    await trigger.focus()
+    await tip.waitFor()
+    await page.keyboard.press('Escape')
+    await tip.waitFor({ state: 'hidden' })
+  }
   const fit = async () =>
     (await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth + 1,
@@ -1262,11 +1276,13 @@ try {
     0,
   )
   await page.getByText('查看观众页').click()
-  await see('独立比对评论记录')
+  await page.locator('.evidence > summary').waitFor()
+  assert.equal(await page.getByText('独立比对评论记录').isVisible(), false)
   assert.equal(await page.locator('.notice-check').count(), 0)
   assert.equal(await page.locator('.announcements').count(), 0)
   await shot('readme-frozen')
   await snap('public')
+  await page.locator('.evidence > summary').click()
   await page.getByText('独立比对评论记录').click()
   await page.getByText('重新读取评论', { exact: true }).click()
   await see('记录一致')
@@ -1304,16 +1320,14 @@ try {
     route.fulfill({ json: proof }),
   )
   await page.goto(drawURL(proof, url))
-  await page.locator('button.verified').waitFor()
+  await page.locator('.result .tip-trigger').waitFor()
   assert.equal(
     await page
       .locator('.result .verification,.result .success,.result .warning')
       .count(),
     0,
   )
-  await page.locator('button.verified').click()
-  await see('本机已验证签名、名单哈希和中奖排名')
-  await page.locator('button.verified').click()
+  await checkVerificationTip()
   assert.equal(await page.locator('.notice-check').count(), 0)
   assert.equal(await page.getByRole('button', { name: '保存快照' }).count(), 0)
   assert.equal(await page.locator('.records .person').count(), 50)
@@ -1325,11 +1339,20 @@ try {
   const exported = await (await downloadProof).path()
   assert.deepEqual(JSON.parse(readFileSync(exported, 'utf8')), proof)
   await see(proof.result.ranking[0])
-  await page.getByPlaceholder(/输入 UID/).fill(proof.result.ranking[1])
+  assert.equal(await page.locator('.result input').count(), 0)
+  await page
+    .locator('.participants .tools-list input')
+    .fill(proof.result.ranking[1])
+  await see('中奖 #2')
+  await page
+    .locator('.participants .tools-list input')
+    .fill(proof.result.ranking[proof.rules.count])
+  await see('候补 #1')
   await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }))
   await painted()
   await shot('readme-result')
   await snap('example')
+  await page.locator('.evidence > summary').click()
   await page.getByText('独立比对评论记录').click()
   await page.locator('details[open] input[type=file]').setInputFiles({
     name: 'rows.csv',
@@ -1362,16 +1385,14 @@ try {
     mimeType: 'application/json',
     buffer: readFileSync(exported),
   })
-  await page.locator('button.verified').waitFor()
+  await page.locator('.result .tip-trigger').waitFor()
   assert.equal(
     await page
       .locator('.result .verification,.result .success,.result .warning')
       .count(),
     0,
   )
-  await page.locator('button.verified').click()
-  await see('本机已验证签名、名单哈希和中奖排名')
-  await page.locator('button.verified').click()
+  await checkVerificationTip()
   await see(proof.result.ranking[0])
   await page.locator('.drop input').setInputFiles({
     name: 'frozen.json',
@@ -1732,7 +1753,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.getByText('查看核验与递补记录').click()
   await see('截止后关注，跳过')
-  await page.getByPlaceholder('输入 UID 查询参与和中奖状态').fill(order[0])
+  await page.locator('.participants .tools-list input').fill(order[0])
   await see('截止后关注，已跳过')
   await see('未关注，跳过')
   await see('通过 · 候补 #1')
@@ -1752,8 +1773,11 @@ try {
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(completed)),
   })
-  await page.locator('button.verified').click()
+  await page.locator('.result .tip-trigger').focus()
   await see('已复算随机排名和递补顺序')
+  await page.keyboard.press('Escape')
+  await page.getByPlaceholder('输入 UID 查询参与和中奖状态').fill(order[0])
+  await see('截止后关注，已跳过')
   await see('关注核验已结束')
   await page.getByText('查看核验与递补记录').click()
   await see('截止后关注，跳过')

@@ -6,6 +6,7 @@ import { pageSize, type Profile, reactionsOnly } from '../core/filters.ts'
 import { request, exportFile } from './client'
 import { loadProfiles } from './profiles'
 import { t } from './ui'
+import { entryStatus } from './entryStatus'
 import Participant from './Participant.vue'
 const props = defineProps<{
   event: Draw
@@ -86,6 +87,13 @@ watch(
   },
   { immediate: true },
 )
+const status = computed(() => {
+  if (!props.event.result || !term.value || !matches.value.length) return ''
+  const uid =
+    matches.value.find((row) => row.uid === term.value)?.uid ??
+    (matches.value.length === 1 ? matches.value[0].uid : undefined)
+  return uid ? 'UID ' + uid + ' · ' + entryStatus(props.event, uid) : ''
+})
 const records = ref<HTMLElement>()
 watch(
   [page, publicId, retry],
@@ -127,6 +135,7 @@ watch(
       <Download />{{ t('导出预览名单', 'Export preview') }}
     </button>
   </div>
+  <p class="match-status" role="status" v-if="status">{{ status }}</p>
   <div class="records" ref="records">
     <Participant
       v-for="row in page"
@@ -176,6 +185,13 @@ watch(
   flex: 1 1 160px;
   min-width: 0;
   margin: 0;
+}
+.match-status {
+  color: var(--a);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+  margin: 12px 0 4px;
 }
 .records {
   max-height: min(60vh, 540px);

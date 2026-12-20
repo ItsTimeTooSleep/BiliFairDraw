@@ -650,7 +650,7 @@ function compute() {
               }}
             </button>
           </div>
-          <Result :managing="!!owner" detail :event="e" />
+          <Result detail :event="e" />
         </section>
         <section class="panel body countdown" v-if="e.snapshot && !e.result">
           <div class="line spread">
@@ -723,8 +723,7 @@ function compute() {
             rel="noopener noreferrer"
             >{{ t('去 B 站参与', 'Enter on Bilibili') }}<ExternalLink
           /></a>
-          <Compare v-if="e.snapshot && !e.result" :event="e" />
-          <p v-else-if="!e.snapshot && open && !delayed" class="muted">
+          <p v-if="!e.snapshot && open && !delayed" class="muted">
             {{
               t(
                 '参与已截止，等待主办方提交名单。',
@@ -1028,6 +1027,7 @@ function compute() {
           <summary>
             <Fingerprint />{{ t('核验信息', 'Evidence') }}<ChevronDown />
           </summary>
+          <Compare v-if="e.snapshot" :event="e" :key="e.id" />
           <small
             >{{ t('活动创建时间', 'Draw created') }} ·
             {{ time(e.registered) }}</small
@@ -1241,7 +1241,7 @@ function compute() {
   padding: 12px 20px;
   min-width: 0;
 }
-.meta details {
+.meta > details {
   margin: 0;
   font-size: 14px;
   border-top: 1px solid var(--border);

@@ -133,8 +133,8 @@ export const chapters = computed(() => [
         'Follow the draw link and compare the list hash, count and round with the pinned comment. Search for your UID.',
       ),
       t(
-        '点「保存快照」，和置顶评论截图一起留存。还可以用扩展重新读取，或导入独立记录比对。',
-        'Select Save snapshot and keep it with a screenshot of the notice. Compare against a fresh extension capture or your own records.',
+        '点「保存快照」，和置顶评论截图一起留存。展开「核验信息」可用扩展重新读取，或导入独立记录比对。',
+        'Select Save snapshot and keep it with a screenshot of the notice. Open Evidence to compare a fresh extension capture or your own records.',
       ),
       t(
         '发现差异时，保存比对结果和原评论，联系 UP 主核实原因。已冻结的名单不能补人。',

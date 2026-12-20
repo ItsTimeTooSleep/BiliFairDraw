@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, shallowRef, watch } from 'vue'
+import InfoTip from './InfoTip.vue'
+import { entryStatus, awardLabels } from './entryStatus'
 import Participant from './Participant.vue'
 import { drawURL } from '../core/notices.ts'
 import { loadProfiles } from './profiles'
@@ -30,7 +32,6 @@ import { exportFile, origin } from './client'
 const props = defineProps<{
   event: Event
   pinned?: boolean
-  managing?: boolean
   detail?: boolean
 }>()
 const q = ref('')
@@ -52,14 +53,7 @@ const history = computed(() => {
   }
   return rows
 })
-const awards = computed(() => {
-  const groups = prizeGroups(props.event.rules)
-  if (groups.length === 1 && !groups[0].name) return []
-  return groups.flatMap((p, i) =>
-    Array<string>(p.count).fill(' · ' + prizeTitle(p, i)),
-  )
-})
-const award = (i: number) => awards.value[i] ?? ''
+const awards = computed(() => awardLabels(props.event.rules))
 const profiles = shallowRef(new Map<string, Profile>())
 const missingProfiles = ref(false)
 const loadingProfiles = ref(false)
@@ -69,7 +63,11 @@ const tickets = computed(() =>
 )
 const winners = computed(() => tickets.value.slice(0, props.event.rules.count))
 const reserves = computed(() => tickets.value.slice(props.event.rules.count))
-const evidence = ref(false)
+const verifiedLabel = computed(() =>
+  review.value?.next
+    ? t('排名已验证', 'Ranking verified')
+    : t('已验证', 'Verified'),
+)
 const showReserves = ref(false)
 watch(
   [tickets, retry],
@@ -124,90 +122,40 @@ function announcement() {
       drawURL(props.event, origin),
   ].join('\n')
 }
-const status = computed(() => {
-  const uid = q.value.trim()
-  const { result, rules, snapshot } = props.event
-  const entries = snapshot!.entries.filter((x) => x.uid === uid)
-  if (!entries.length) return t('未在名单中找到', 'Not listed')
-  if (review.value) {
-    const candidate = review.value.order.indexOf(uid) + 1
-    const decision = decisions.value.get(uid)
-    const prefix = t('随机排名 #', 'Random rank #') + candidate + ' · '
-    if (decision?.late)
-      return prefix + t('截止后关注，已跳过', 'Skipped, followed after closing')
-    if (decision && !decision.following)
-      return (
-        prefix +
-        t('主办方报告未关注，已跳过', 'Skipped, reported as not following')
-      )
-    if (review.value.next)
-      return (
-        prefix +
-        (decision
-          ? t('已通过，等待核验结束', 'Passed, awaiting completion')
-          : t('尚未核验', 'Not checked yet'))
-      )
-    if (!decision)
-      return (
-        prefix + t('名额已满，未核验', 'All places filled before this rank')
-      )
-  }
-  const ranks = result!.ranking.flatMap((id, i) =>
-    id !== uid
-      ? []
-      : [
-          i < rules.count
-            ? t('中奖 #', 'Winner #') + (i + 1) + award(i)
-            : t('候补 #', 'Reserve #') + (i + 1 - rules.count),
-        ],
-  )
-  const description = ranks.length
-    ? ranks.join('、')
-    : t('已入选，未中奖', 'Eligible, not selected')
-  if (rules.filters?.keep === 'all')
-    return t('入选记录 ', 'Entries ') + entries.length + ' · ' + description
-  if (reactionsOnly(rules.filters)) return description
-  return description + ' · ' + entries[0].id + ' · ' + time(entries[0].time)
-})
 </script>
 <template>
   <div class="result" v-if="event.result && event.snapshot">
     <div class="line heading">
       <h2 v-if="!review?.next"><Trophy />{{ t('中奖名单', 'Winners') }}</h2>
-      <button
-        class="verified"
-        :aria-expanded="evidence"
-        @click="evidence = !evidence"
-      >
-        <CheckCircle2 :size="16" />{{
-          review?.next
-            ? t('排名已验证', 'Ranking verified')
-            : t('已验证', 'Verified')
-        }}
-      </button>
-    </div>
-    <div v-if="evidence" class="muted verification">
-      {{
-        review
-          ? t(
-              '已复算随机排名和递补顺序',
-              'Random order and substitutions verified',
-            )
-          : t(
-              '本机已验证签名、名单哈希和中奖排名',
-              'Signature, list hash and ranking verified on this device',
-            )
-      }}<br />
-      {{ t('FreeTSA 时间戳已验证', 'FreeTSA timestamp verified') }} ·
-      {{ time(event.snapshot.at) }}
-      <div v-if="detail">
+      <InfoTip :label="verifiedLabel">
+        <template #trigger
+          ><span class="verified"
+            ><CheckCircle2 :size="16" />{{ verifiedLabel }}</span
+          ></template
+        >
         {{
-          t(
-            '昵称、头像、等级和评论由主办方提供，不参与结果验证。',
-            'Names, avatars, levels and comments are supplied by the host and are outside the proof.',
-          )
-        }}
-      </div>
+          review
+            ? t(
+                '已复算随机排名和递补顺序',
+                'Random order and substitutions verified',
+              )
+            : t(
+                '本机已验证签名、名单哈希和中奖排名',
+                'Signature, list hash and ranking verified on this device',
+              )
+        }}<br />
+        {{ t('FreeTSA 时间戳已验证', 'FreeTSA timestamp verified') }} ·
+        {{ time(event.snapshot.at) }}
+        <template v-if="detail"
+          ><br />
+          {{
+            t(
+              '昵称、头像、等级和评论由主办方提供，不参与结果验证。',
+              'Names, avatars, levels and comments are supplied by the host and are outside the proof.',
+            )
+          }}
+        </template>
+      </InfoTip>
     </div>
     <p class="muted" v-if="pinned">
       {{ t('与导入的早期快照相符。', 'Matches your earlier snapshot.') }}
@@ -254,7 +202,7 @@ const status = computed(() => {
           :profile="profiles.get(entry.id)"
           :source="event.rules.source"
           :comments="!reactionsOnly(event.rules.filters)"
-          :award="'#' + (i + 1) + award(i)"
+          :award="'#' + (i + 1) + (awards[i] ?? '')"
           :style="{ '--delay': Math.min(i, 8) * 45 + 'ms' }"
         />
       </div>
@@ -349,7 +297,7 @@ const status = computed(() => {
         </button>
       </details>
     </section>
-    <div class="input">
+    <div v-if="!detail" class="input">
       <Search /><input
         :placeholder="
           t(
@@ -360,10 +308,12 @@ const status = computed(() => {
         v-model="q"
       />
     </div>
-    <p v-if="q">{{ status }}</p>
-    <Compare v-if="!managing" :event="event" :key="event.id" />
+    <p v-if="!detail && q.trim()" role="status">
+      {{ entryStatus(event, q.trim(), true) }}
+    </p>
     <details v-if="!detail">
       <summary>{{ t('查看复算依据', 'View evidence') }}</summary>
+      <Compare :event="event" :key="event.id" />
       <p>
         {{ event.rules.title }} · {{ prizeSummary(event.rules) }} ·
         {{ event.rules.source }}
@@ -396,19 +346,13 @@ const status = computed(() => {
   gap: 12px;
 }
 .verified {
+  display: inline-flex;
+  align-items: center;
   color: var(--ok);
   font-size: 13px;
   font-weight: 650;
   gap: 5px;
   min-height: 32px;
-}
-.verified:hover {
-  color: var(--ok);
-  text-decoration: underline;
-}
-.verification {
-  border-left: 2px solid var(--ok);
-  padding-left: 12px;
 }
 .batch {
   gap: 2px 20px;

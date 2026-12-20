@@ -3,7 +3,7 @@ import { ref, nextTick, onUnmounted, useId } from 'vue'
 import { Info } from 'lucide-vue-next'
 defineProps<{ label: string }>()
 const id = useId(),
-  button = ref<HTMLButtonElement>(),
+  button = ref<HTMLElement>(),
   bubble = ref<HTMLElement>()
 const open = ref(false),
   position = ref({ left: '0px', top: '0px' })
@@ -28,6 +28,7 @@ function show() {
   window.addEventListener('resize', locate)
   window.addEventListener('scroll', locate, true)
   window.addEventListener('keydown', escape)
+  window.addEventListener('pointerdown', outside, true)
 }
 function hide() {
   clearTimeout(timer)
@@ -35,6 +36,18 @@ function hide() {
   window.removeEventListener('resize', locate)
   window.removeEventListener('scroll', locate, true)
   window.removeEventListener('keydown', escape)
+  window.removeEventListener('pointerdown', outside, true)
+}
+function outside(e: PointerEvent) {
+  if (
+    e.target instanceof Node &&
+    !button.value?.contains(e.target) &&
+    !bubble.value?.contains(e.target)
+  )
+    hide()
+}
+function touch(e: PointerEvent) {
+  if (e.pointerType === 'touch') show()
 }
 function escape(e: KeyboardEvent) {
   if (e.key === 'Escape') hide()
@@ -46,20 +59,24 @@ function leave() {
 onUnmounted(hide)
 </script>
 <template>
-  <button
+  <component
+    :is="$slots.trigger ? 'span' : 'button'"
     ref="button"
-    type="button"
-    class="info"
+    :type="$slots.trigger ? undefined : 'button'"
+    :class="$slots.trigger ? 'tip-trigger' : 'info'"
+    :role="$slots.trigger ? 'img' : undefined"
+    :tabindex="$slots.trigger ? 0 : undefined"
     :aria-label="label"
     :aria-describedby="open ? id : undefined"
     @mouseenter="show"
     @mouseleave="leave"
     @focus="show"
-    @click="show"
+    @pointerdown="touch"
+    @click="!$slots.trigger && show()"
     @blur="hide"
   >
-    <Info :size="16" />
-  </button>
+    <slot name="trigger"><Info :size="16" /></slot>
+  </component>
   <Teleport to="body">
     <span
       v-if="open"
@@ -75,6 +92,12 @@ onUnmounted(hide)
   </Teleport>
 </template>
 <style scoped>
+.tip-trigger {
+  display: inline-flex;
+  align-items: center;
+  cursor: help;
+  border-radius: 5px;
+}
 .info {
   width: 30px;
   height: 30px;
