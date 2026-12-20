@@ -287,7 +287,7 @@ export function project(entries: Entry[], cutoff: number, f?: Filters) {
     (a, b) => decimal(a.uid, b.uid) || sequence(a, b),
   )
 }
-// Work on independent source records locally. Only the three public fields survive projection.
+// Apply the same filters on both collectors. Only public fields survive projection.
 export function selectComments(rows: Comment[], rules: Rules) {
   const f = rules.filters
   const base = project(rows, rules.cutoff, f)

@@ -31,6 +31,9 @@ test('Pages routes only application API paths to the configured origin', async (
     '/api/admin/retry',
     '/assets/site.js',
     '/api/events/123',
+    '/api/events/' + id + '/session',
+    '/api/events/' + id + '/login',
+    '/api/events/' + id + '/collect',
     '/api/log/extra',
   ]) {
     assert.equal((await call(path)).status, 404)
@@ -39,7 +42,12 @@ test('Pages routes only application API paths to the configured origin', async (
   for (const value of ['', origin, 'http://api.example'])
     assert.equal((await call('/api/events', 'GET', value)).status, 502)
   assert.equal(mock.mock.callCount(), 0)
-  for (const path of ['/api/log', '/api/events', '/api/events/' + id]) {
+  for (const path of [
+    '/api/log',
+    '/api/events',
+    '/api/events/' + id,
+    '/api/events/' + id + '/collection',
+  ]) {
     const r = await call(path)
     const [target, init] = mock.mock.calls.at(-1)!.arguments
     assert.equal(String(target), api + path)
@@ -52,6 +60,9 @@ test('Pages routes only application API paths to the configured origin', async (
     '/api/events/' + id + '/freeze',
     '/api/events/' + id + '/amend',
     '/api/events/' + id + '/checks',
+    ...['login', 'session', 'logout', 'collect'].map(
+      (action) => '/api/events/' + id + '/' + action,
+    ),
   ]) {
     const r = await call(path, 'POST')
     assert.equal(r.status, 201)

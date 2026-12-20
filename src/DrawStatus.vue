@@ -35,7 +35,9 @@ const status = computed(() => {
   if (current > rules.cutoff)
     return {
       key: 'awaiting',
-      label: t(compact ? '待提交' : '等待提交名单', 'Awaiting list'),
+      label: rules.collection
+        ? t('待锁定名单', 'Awaiting lock')
+        : t(compact ? '待提交' : '等待提交名单', 'Awaiting list'),
     }
   if (current < (rules.filters?.start || 0))
     return { key: 'upcoming', label: t('未开始', 'Upcoming') }

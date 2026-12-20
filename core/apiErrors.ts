@@ -1,5 +1,8 @@
 // Only these validation codes may cross the API boundary.
 export const validationCodes = new Set([
+  'login',
+  'limited',
+  'expired',
   'source',
   'title',
   'prize',

@@ -62,6 +62,8 @@ import ExtensionHelp from './ExtensionHelp.vue'
 import Participants from './Participants.vue'
 import { profilesFor } from '../core/profiles.ts'
 import Result from './Result.vue'
+import ServerCollection from './ServerCollection.vue'
+import type { CollectionReport } from '../core/collection'
 import Compare from './Compare.vue'
 import { modeLabel, timingLabel, waitLabel } from './drawTiming'
 import Publications from './Publications.vue'
@@ -95,6 +97,8 @@ const e = shallowRef<Draw>(),
   current = ref(now())
 const display = shallowRef<Profile[]>([])
 const publishProfiles = ref(false)
+const report = shallowRef<CollectionReport>()
+const method = ref<'extension' | 'import'>('extension')
 // Only the current management view may reuse unpublished names for copying.
 const localNames = shallowRef<ReadonlyMap<string, string>>()
 const controller = shallowRef<AbortController>(),
@@ -245,6 +249,7 @@ async function load() {
       acceptRules(event)
       if (event.snapshot && !saved)
         localStorage.setItem('pin.' + id, hash(base))
+      if (event.rules.collection || event.snapshot) void refreshReport()
       invalid.value = false
       failure.value = ''
     } catch {
@@ -257,12 +262,23 @@ async function load() {
     loading = false
   }
 }
+async function refreshReport() {
+  const current = e.value
+  const info = await request<CollectionReport>(
+    'events/' + id + '/collection',
+  ).catch(() => undefined)
+  if (current === e.value && info?.method) report.value = info
+}
 load()
 let lastRefresh = now()
 const watch = setInterval(() => {
   current.value = now()
   if (
-    current.value - lastRefresh >= (ready.value ? 3 : 20) &&
+    current.value - lastRefresh >=
+      (ready.value ||
+      (e.value?.rules.collection && (open.value || pendingReview.value))
+        ? 3
+        : 20) &&
     (!e.value?.result || pendingReview.value) &&
     !reviewing.value &&
     !busy.value &&
@@ -311,6 +327,7 @@ async function file(ev: Event) {
     const started = now(),
       rows = parseRecords(await f.text())
     const entries = selectComments(rows, e.value!.rules)
+    method.value = 'import'
     stage(
       entries,
       rows.length,
@@ -337,7 +354,10 @@ async function grab() {
       undefined,
       true,
     )
-    if (!c.signal.aborted) stage(entries, count, started, profiles)
+    if (!c.signal.aborted) {
+      method.value = 'extension'
+      stage(entries, count, started, profiles)
+    }
   } catch (err) {
     if (!c.signal.aborted) toast(error(Error(captureError(err))))
   } finally {
@@ -423,6 +443,7 @@ function submit() {
     check(list.length >= e.value!.rules.count + e.value!.rules.reserves, 'few')
     const body = {
       entries: list,
+      method: method.value,
       rulesHash: e.value!.rulesHash,
       ...(publishProfiles.value ? { profiles: display.value } : {}),
     }
@@ -451,6 +472,7 @@ function submit() {
       localNames.value = names
     }
     e.value = result
+    report.value = { method: method.value, state: 'frozen' }
     current.value = now()
     clear()
     window.scrollTo({ top: 0 })
@@ -529,7 +551,11 @@ function compute() {
             >
               <Gift />{{ t('追加奖品', 'Add prize') }}
             </button>
-            <button aria-haspopup="dialog" @click="installer?.show()">
+            <button
+              v-if="!e.rules.collection"
+              aria-haspopup="dialog"
+              @click="installer?.show()"
+            >
               <Puzzle />{{
                 connected
                   ? t('扩展已连接', 'Extension connected')
@@ -552,7 +578,11 @@ function compute() {
         @updated="acceptRules"
       />
     </template>
-    <ExtensionHelp v-if="owner" ref="installer" hide-trigger />
+    <ExtensionHelp
+      v-if="owner && !e.rules.collection"
+      ref="installer"
+      hide-trigger
+    />
     <div class="line headline">
       <h1>{{ e.rules.title }}</h1>
       <DrawStatus
@@ -619,10 +649,58 @@ function compute() {
         {{ t('查看全部变更', 'View all updates') }}
       </button>
     </div>
+    <div class="origin-note" :class="{ server: e.rules.collection }">
+      <b
+        ><Fingerprint :size="17" />{{ t('名单来源', 'List source') }} ·
+        {{
+          e.rules.collection
+            ? t('服务器直接采集', 'Server collection')
+            : report?.method === 'extension'
+              ? t('本地插件（主办方声明）', 'Extension (host reported)')
+              : report?.method === 'import'
+                ? t('手动导入（主办方声明）', 'File import (host reported)')
+                : t('主办方提交', 'Host submission')
+        }}</b
+      >
+      <span>{{
+        e.rules.collection
+          ? t(
+              'BiliFairDraw 服务器按公开规则筛选并锁定名单，主办方不能增删记录。',
+              'BiliFairDraw applies the published rules and locks the list on the server. The host cannot edit entries.',
+            )
+          : t(
+              '由主办方在本机采集或导入，服务器未独立核实原始记录。',
+              'The host collects or imports records locally. The server does not independently verify the source.',
+            )
+      }}</span>
+      <small v-if="e.rules.collection && report?.collected && e.snapshot">
+        {{
+          report.authenticated
+            ? t('已登录 B 站采集', 'Signed-in collection')
+            : t('访客采集', 'Guest collection')
+        }}
+        · {{ time(report.collected) }} · {{ t('原始记录', 'Records') }}
+        {{ report.raw }} · {{ t('入选', 'Eligible') }} {{ list.length }}
+      </small>
+      <small
+        v-if="e.rules.collection && report?.attempts && report.attempts > 1"
+        >{{ t('采集次数', 'Collection attempts') }} ·
+        {{ report.attempts }}</small
+      >
+    </div>
     <div class="layout">
       <div class="stack">
         <section v-if="e.result" class="panel body">
-          <div v-if="pendingReview && owner" class="review-action">
+          <ServerCollection
+            v-if="pendingReview && owner && e.rules.collection"
+            class="review-action"
+            :draw="e"
+            :owner="owner"
+            :current="current"
+            :report="report"
+            @refresh="refreshReport"
+          />
+          <div v-else-if="pendingReview && owner" class="review-action">
             <h2>{{ t('随机排名已生成', 'Candidates ranked') }}</h2>
             <p>
               {{
@@ -718,6 +796,15 @@ function compute() {
           >
             {{ t('获取签名并在本机开奖', 'Fetch beacon and draw locally') }}
           </button>
+          <ServerCollection
+            v-if="owner && e.rules.collection && e.rules.filters?.followMode"
+            class="await-rank"
+            :draw="e"
+            :owner="owner"
+            :current="current"
+            :report="report"
+            @refresh="refreshReport"
+          />
         </section>
         <section v-if="!owner" class="panel body audience">
           <RuleSummary :rules="e.rules" />
@@ -731,10 +818,20 @@ function compute() {
           /></a>
           <p v-if="!e.snapshot && open && !delayed" class="muted">
             {{
-              t(
-                '参与已截止，等待主办方提交名单。',
-                'Entries closed. Waiting for the list.',
-              )
+              e.rules.collection
+                ? report?.state === 'failed'
+                  ? t(
+                      '服务器采集暂停，名单尚未锁定。',
+                      'Server collection paused. The list remains unlocked.',
+                    )
+                  : t(
+                      '参与已截止，等待服务器锁定名单。',
+                      'Entries closed. Waiting for the server to lock the list.',
+                    )
+                : t(
+                    '参与已截止，等待主办方提交名单。',
+                    'Entries closed. Waiting for the list.',
+                  )
             }}
           </p>
         </section>
@@ -743,7 +840,15 @@ function compute() {
           class="panel body participants"
           :class="{ collect: owner && !e.snapshot }"
         >
-          <template v-if="owner && !e.snapshot">
+          <ServerCollection
+            v-if="owner && !e.snapshot && e.rules.collection"
+            :draw="e"
+            :owner="owner"
+            :current="current"
+            :report="report"
+            @refresh="refreshReport"
+          />
+          <template v-else-if="owner && !e.snapshot">
             <div class="collect-start" :class="{ populated: staged }">
               <Art v-if="!staged" kind="draws" />
               <h2>
@@ -1015,7 +1120,9 @@ function compute() {
               date
                 ? time(date)
                 : i === 1
-                  ? t('截止后由主办方确认', 'By the host after closing')
+                  ? e.rules.collection
+                    ? t('采集后自动锁定', 'Locked after collection')
+                    : t('截止后由主办方确认', 'By the host after closing')
                   : t(
                       `确认名单后约 ${waitLabel(e.rules)}`,
                       `About ${waitLabel(e.rules)} after confirmation`,
@@ -1078,6 +1185,33 @@ function compute() {
 </template>
 
 <style scoped>
+.await-rank {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px dashed var(--border);
+}
+.origin-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 14px;
+  margin: 12px 0 20px;
+  font-size: 14px;
+  color: var(--muted);
+  line-height: 1.65;
+}
+.origin-note b {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+}
+.origin-note.server b {
+  color: var(--ok);
+}
+.origin-note small {
+  flex-basis: 100%;
+}
 .review-action {
   margin-bottom: 20px;
   padding-bottom: 20px;

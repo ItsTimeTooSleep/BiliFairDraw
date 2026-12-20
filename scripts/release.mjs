@@ -33,6 +33,7 @@ function sourceArchive() {
     'tests/each.json',
     'tests/review.json',
     'tests/timed-review.json',
+    'tests/server-review.json',
     'core/demo.json',
   ]
   for (const dir of [

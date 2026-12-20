@@ -25,6 +25,10 @@ if (
   )
 const data = read(input)
 async function run() {
+  if (command !== 'draw' && (data.collection || data.rules?.collection))
+    throw Error(
+      'Server collection and follow checks must run on the draw service.',
+    )
   if (command === 'register')
     return registerDraw({
       timing: { mode: 'quick', seconds: drawPresets.quick },

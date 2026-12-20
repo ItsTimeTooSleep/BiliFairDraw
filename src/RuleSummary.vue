@@ -14,15 +14,20 @@ defineProps<{ rules: Rules; compact?: boolean }>()
       :class="{ inline: compact }"
     >
       <InfoTip :label="t('如何复核资格', 'Check eligibility')">{{
-        rules.filters?.followMode
+        rules.collection
           ? t(
-              '可复算随机排名与递补顺序。关注状态由主办方报告，需独立核实。',
-              'Ranking and substitutions can be replayed. Check host-reported follows independently.',
+              '可复算入选名单的排名。互动记录及关注结论仍需独立核对。',
+              'Rankings are reproducible. Verify the source records and follow decisions independently.',
             )
-          : t(
-              '规则已公开。开奖证明只含入选名单，互动状态和评论条件需用原始记录核对。',
-              'Check interactions against independent records. The proof includes the selected list only.',
-            )
+          : rules.filters?.followMode
+            ? t(
+                '可复算随机排名与递补顺序。关注状态由主办方报告，需独立核实。',
+                'Ranking and substitutions can be replayed. Check host-reported follows independently.',
+              )
+            : t(
+                '规则已公开。开奖证明只含入选名单，互动状态和评论条件需用原始记录核对。',
+                'Check interactions against independent records. The proof includes the selected list only.',
+              )
       }}</InfoTip>
     </span>
     <p>{{ eligibility(rules, en) }}</p>

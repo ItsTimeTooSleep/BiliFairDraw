@@ -43,6 +43,8 @@ export function validTiming(timing: DrawTiming) {
 const originalTiming = { mode: 'notice', seconds: 600 } as const
 export const timingOf = (r: Pick<Rules, 'timing'>) => r.timing ?? originalTiming
 export interface Rules {
+  // Omitted in original BFD/2 host submissions (extension or imported file).
+  collection?: 'server'
   timing?: DrawTiming
   filters?: Filters
   source: string
@@ -242,6 +244,10 @@ export function register(r: Rules, registered = now()): Event {
   if (r.extraPrizes !== undefined) keys.push('extraPrizes')
   if (r.changes !== undefined) keys.push('changes')
   if (r.filters !== undefined) keys.push('filters')
+  if (r.collection !== undefined) {
+    check(r.collection === 'server', 'invalid')
+    keys.push('collection')
+  }
   if (r.timing !== undefined) {
     check(validTiming(r.timing), 'timing')
     keys.push('timing')

@@ -169,7 +169,7 @@ function announcement() {
         }}<br />
         {{ t('FreeTSA 时间戳已验证', 'FreeTSA timestamp verified') }} ·
         {{ time(event.snapshot.at) }}
-        <template v-if="detail"
+        <template v-if="detail && !event.rules.collection"
           ><br />
           {{
             t(
@@ -184,6 +184,16 @@ function announcement() {
       {{ t('与导入的早期快照相符。', 'Matches your earlier snapshot.') }}
     </p>
     <template v-if="!detail">
+      <p class="muted">
+        {{
+          event.rules.collection
+            ? t(
+                '规则指定服务器采集。离线证明无法独立验证采集来源或完整性。',
+                'Rules specify server collection. Offline verification cannot establish origin or completeness.',
+              )
+            : t('名单来源 · 主办方提交', 'List source · host submission')
+        }}
+      </p>
       <p class="muted">{{ timingLabel(event.rules) }}</p>
       <PrizeSummary :rules="event.rules" />
       <ChangeHistory :event="event" />
@@ -267,7 +277,9 @@ function announcement() {
       <h3>
         {{
           review.next
-            ? t('等待主办方核验关注', 'Awaiting host follow checks')
+            ? event.rules.collection
+              ? t('等待服务器核验关注', 'Awaiting server follow checks')
+              : t('等待主办方核验关注', 'Awaiting host follow checks')
             : t('关注核验已结束', 'Follow checks complete')
         }}
       </h3>
@@ -303,10 +315,15 @@ function announcement() {
         </summary>
         <p class="muted">
           {{
-            t(
-              '核验结论由主办方报告。公开证明可复算递补顺序，无法独立验证关注关系或关注时间。',
-              'The host reports the checks. The proof verifies substitutions but cannot establish whether or when someone followed.',
-            )
+            event.rules.collection
+              ? t(
+                  '关注结论由服务器记录。公开证明可复算递补顺序，无法独立验证关注关系或关注时间。',
+                  'The server reports follow decisions. The proof replays substitutions but cannot independently verify follow status or time.',
+                )
+              : t(
+                  '核验结论由主办方报告。公开证明可复算递补顺序，无法独立验证关注关系或关注时间。',
+                  'The host reports the checks. The proof verifies substitutions but cannot establish whether or when someone followed.',
+                )
           }}
         </p>
         <div

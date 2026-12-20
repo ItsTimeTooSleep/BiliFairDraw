@@ -17,6 +17,8 @@ import {
   FileCheck2,
   Sparkles,
   LockKeyhole,
+  Server,
+  Puzzle,
 } from 'lucide-vue-next'
 import {
   now,
@@ -48,6 +50,7 @@ import PrizeSummary from './PrizeSummary.vue'
 import SlotInput from './SlotInput.vue'
 import { prizeTitle } from './prizes'
 import { request } from './client'
+import { connected } from './bridge'
 import { t, local, time, busy, run } from './ui'
 const router = useRouter()
 const step = ref(1),
@@ -64,6 +67,7 @@ watch(options, () => (sessionStorage.options = JSON.stringify(options.value)), {
   deep: true,
 })
 const form = reactive({
+  server: !connected.value,
   title: '',
   source: '',
   prize: '',
@@ -76,6 +80,7 @@ const form = reactive({
   waits: { quick: preset('quick'), notice: preset('notice') },
   ...JSON.parse(sessionStorage.draft || '{}'),
 }) as {
+  server: boolean
   title: string
   source: string
   prize: string
@@ -123,6 +128,7 @@ const groups = computed(() =>
   prizes.value.map((p) => ({ name: p.name.trim(), count: Number(p.count) })),
 )
 const rules = computed<CreateRules>(() => ({
+  ...(form.server ? { collection: 'server' as const } : {}),
   timing: { mode: form.mode, seconds: totalSeconds(form.waits[form.mode]) },
   count: groups.value.reduce((sum, p) => sum + p.count, 0),
   ...(form.extraPrizes.length ? { extraPrizes: groups.value.slice(1) } : {}),
@@ -406,6 +412,36 @@ async function submit() {
             v-model:waits="form.waits"
             :error="errors.timing"
           />
+          <fieldset class="closing collection-choice">
+            <legend>{{ t('名单获取方式', 'Participant list source') }}</legend>
+            <div class="closing-options" :class="{ custom: !form.server }">
+              <button
+                type="button"
+                :aria-pressed="form.server"
+                @click="form.server = true"
+              >
+                <Server :size="16" />{{ t('服务器采集', 'Server') }}
+              </button>
+              <button
+                type="button"
+                :aria-pressed="!form.server"
+                @click="form.server = false"
+              >
+                <Puzzle :size="16" />{{ t('本地插件', 'Extension') }}
+              </button>
+            </div>
+            <small>{{
+              form.server
+                ? t(
+                    '无需插件。创建后可预约或立即采集。服务器按公开规则筛选并直接锁定名单，主办方不能增删记录。核验关注需原帖作者扫码登录 B 站。',
+                    'No extension needed. Schedule or start after creation. The server filters and locks entries without host edits. Follow checks require the author’s Bilibili sign-in.',
+                  )
+                : t(
+                    '在本机用浏览器插件读取，或手动导入文件。核对后由你提交名单，B 站登录凭据留在本机。',
+                    'Read with the extension or import a file, then review and submit. Bilibili credentials stay on your device.',
+                  )
+            }}</small>
+          </fieldset>
           <RulesForm
             ref="filters"
             v-model="options"
@@ -430,21 +466,37 @@ async function submit() {
           </h2>
           <p class="muted">
             {{
-              review.filters?.followMode
+              review.collection
                 ? t(
-                    '到预定轮次后自动生成随机排名。请用原帖作者账号在管理页核验关注，完成后公布中奖名单。',
-                    'The scheduled round determines the ranking. Sign in as the author and check follows on the management page to finalize winners.',
+                    '创建后无法切换为本地提交。请在管理页启动服务器采集。记录不完整时会暂停，名单锁定后自动进入开奖流程。',
+                    'The list source is fixed. Start server collection on the management page. Incomplete reads pause the draw. Locking starts the countdown automatically.',
                   )
-                : t(
-                    `每条动态或视频只能发起一次抽奖。参与截止后即可核对名单，确认名单约 ${waitLabel(review)}后自动开奖。`,
-                    `One draw per post. Review the list once entries close. The draw runs automatically about ${waitLabel(review)} after you confirm the list.`,
-                  )
+                : review.filters?.followMode
+                  ? t(
+                      '到预定轮次后自动生成随机排名。请用原帖作者账号在管理页核验关注，完成后公布中奖名单。',
+                      'The scheduled round determines the ranking. Sign in as the author and check follows on the management page to finalize winners.',
+                    )
+                  : t(
+                      `每条动态或视频只能发起一次抽奖。参与截止后即可核对名单，确认名单约 ${waitLabel(review)}后自动开奖。`,
+                      `One draw per post. Review the list once entries close. The draw runs automatically about ${waitLabel(review)} after you confirm the list.`,
+                    )
             }}
           </p>
           <div class="row">
             {{ t('来源', 'Source') }}<b>{{ rules.source }}</b>
           </div>
           <PrizeSummary :rules="review" />
+          <div class="row">
+            {{ t('名单来源', 'List source')
+            }}<b>{{
+              review.collection
+                ? t('服务器直接采集', 'Server collection')
+                : t(
+                    '主办方提交 · 本地插件或导入',
+                    'Host submission · extension or file',
+                  )
+            }}</b>
+          </div>
           <small>{{
             t(
               '创建后不能更改参与条件、截止时间、开奖方式、等待时长或已有奖项。确认名单前可公开追加奖项或推迟确认。',

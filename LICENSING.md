@@ -14,6 +14,11 @@
 | --- | --- |
 | `core/protocol.ts` | 活动登记、冻结、开奖和日志核对 |
 | `core/filters.ts` | 规则校验和公开名单规范化 |
+| `core/interactions.ts` | 两端共用的互动分页、完整性检查和关注核验 |
+| `core/wbi.ts` | B 站互动查询参数格式 |
+| `core/profiles.ts` | 按入选记录提取可选展示资料 |
+| `core/collection.ts` | 采集状态与扫码状态的公开类型 |
+| `core/apiErrors.ts` | 对外错误代码清单 |
 | `core/timestamp.ts` | 申请及核验时间戳 |
 | `core/notices.ts` | 生成活动分享链接 |
 | `src/theme.css` | 管理台主题样式 |

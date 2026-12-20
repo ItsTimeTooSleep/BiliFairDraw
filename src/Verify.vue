@@ -230,8 +230,8 @@ async function choose(e: Event, early = false) {
       <p class="muted">
         {{
           t(
-            '按规则复算排名与递补顺序。主办方报告的关注状态需独立核实。',
-            'Replay ranking and substitutions. Check host-reported follow status independently.',
+            '按规则复算排名与递补顺序。关注状态需独立核实。',
+            'Replay ranking and substitutions. Check follow status independently.',
           )
         }}
       </p>

@@ -15,6 +15,8 @@ import { service } from '../../BiliFairDraw-Cloud/service.ts'
 import { notices, drawURL } from '../core/notices.ts'
 import { now, atRound, verify, register } from '../core/protocol.ts'
 import { timedRules, reviewList } from './review-fixture.ts'
+import { simulatedBili, serverRules } from './server-fixture.ts'
+import serverProof from './server-review.json' with { type: 'json' }
 import signed from './timed-review.json' with { type: 'json' }
 import { example } from '../core/example.ts'
 import { randomBytes } from 'node:crypto'
@@ -33,6 +35,7 @@ const { app } = service(
   undefined,
   '',
   async () => timestamp,
+  simulatedBili().send,
 )
 const url = await app.listen({ host: '127.0.0.1', port: 0 })
 let reviewClock = signed.at
@@ -905,6 +908,7 @@ try {
   await page.getByRole('button', { name: '恢复默认', exact: true }).click()
   await see('公示后开奖 · 10 分钟')
   const closeNow = page.getByRole('button', { name: '现在截止' })
+  await page.getByRole('button', { name: '本地插件', exact: true }).click()
   assert.equal(await page.locator('#reserves').inputValue(), '0')
   await page.getByLabel('候补名额说明').hover()
   await see('所有奖品共用一份候补名单')
@@ -916,7 +920,7 @@ try {
   await page.getByRole('button', { name: '指定时间' }).click()
   const slider = () =>
     page
-      .locator('.closing-options')
+      .locator('.closing:not(.collection-choice) .closing-options')
       .evaluate((el) => getComputedStyle(el, '::before').transitionDuration)
   assert.notEqual(await slider(), '0s')
   await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -1344,6 +1348,7 @@ try {
   await page.locator('.confirm input[required]').check()
   await page.getByText('确认名单并开始开奖').click()
   await page.getByRole('button', { name: '保存快照' }).waitFor()
+  await see('本地插件（主办方声明）')
   await page.locator('.witness-actions button').click()
   await page.locator('dialog.announcements[open]').waitFor()
   await escapeDialog()
@@ -1648,6 +1653,7 @@ try {
   await page.setViewportSize({ width: 320, height: 840 })
   await page.getByPlaceholder(/粘贴/).fill('123456789')
   await page.getByPlaceholder(/例如/).fill('多奖品回馈')
+  await page.getByRole('button', { name: '本地插件', exact: true }).click()
   await page.getByPlaceholder(/输入奖品/).fill('键盘')
   await page.getByText('添加奖品', { exact: true }).click()
   await page.locator('.extra input').first().fill('鼠标')
@@ -1926,6 +1932,118 @@ try {
   ]) {
     await page.goto(url + path)
     await see('找不到这个页面')
+  }
+  await page.goto(url + '/create')
+  await page.setViewportSize({ width: 390, height: 900 })
+  await page.getByPlaceholder(/粘贴/).fill('78787878787')
+  await page.getByPlaceholder(/例如/).fill('服务器采集测试')
+  await page
+    .getByRole('button', { name: '服务器采集', exact: true })
+    .press('Enter')
+  await see('无需插件')
+  await fit()
+  await page.getByText('下一步').click()
+  await see('服务器直接采集')
+  await page.locator('form [type=checkbox]').check()
+  await page.getByText('锁定规则并创建抽奖').click()
+  await see('名单来源 · 服务器直接采集')
+  assert.equal(
+    await page
+      .locator('.collect input[type=file], .collect [data-bfd-source]')
+      .count(),
+    0,
+  )
+  await page.getByRole('button', { name: '扫码登录 B 站' }).click()
+  await page.getByRole('img', { name: 'B 站登录二维码' }).waitFor()
+  await fit()
+  await snap('server-qr')
+  await see('测试作者')
+  await page.getByRole('button', { name: '断开登录' }).click()
+  await see('访客身份')
+  clock += 2
+  await page.clock.setFixedTime(new Date(clock * 1000))
+  await page.getByRole('button', { name: '开始采集并锁定名单' }).click()
+  await see('正在采集并锁定名单')
+  await page.locator('.language').click()
+  await page.getByTitle('Toggle dark mode').click()
+  await see('List source · Server collection')
+  await fit()
+  await snap('server-en')
+  await page.goto(page.url().replace('/manage/', '/draw/'))
+  await see('List source · Server collection')
+  assert.equal(await page.locator('.server-task').count(), 0)
+  await fit()
+  // An independent origin isolates the real timestamp fixture from other draws.
+  let serverClock = serverProof.at
+  const hosted = service(
+    ':memory:',
+    '',
+    () => serverClock,
+    async () => serverProof.beacon,
+    '',
+    async () => serverProof.timestamp,
+    simulatedBili().send,
+  )
+  try {
+    const site = await hosted.app.listen({ host: '127.0.0.1', port: 0 })
+    const token = randomBytes(32).toString('hex')
+    const created = await hosted.app.inject({
+      method: 'POST',
+      url: '/api/events',
+      headers: { authorization: 'Bearer ' + token },
+      payload: serverRules,
+    })
+    assert.equal(created.statusCode, 201)
+    const event = created.json()
+    // The browser clock is fixed for this signed fixture. Wait for the
+    // background worker in Node, independently of the page's refresh timer.
+    async function waitForJob(expected) {
+      const path = '/api/events/' + event.id
+      const until = Date.now() + 12000
+      while (Date.now() < until) {
+        const report = (await hosted.app.inject(path + '/collection')).json()
+        if (report.state === expected)
+          return (await hosted.app.inject(path)).json()
+        assert.notEqual(report.state, 'failed', JSON.stringify(report))
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+      assert.fail('Server task did not reach ' + expected)
+    }
+    await page.clock.setFixedTime(new Date(serverClock * 1000))
+    await page.goto(site + '/')
+    await page.evaluate(
+      ([id, key]) => localStorage.setItem('owner.' + id, key),
+      [event.id, token],
+    )
+    await page.goto(site + '/manage/' + event.id)
+    await page.getByRole('button', { name: '开始采集并锁定名单' }).click()
+    await see('正在采集并锁定名单')
+    await hosted.tick()
+    assert.equal((await waitForJob('frozen')).snapshot.entries.length, 5)
+    await page.reload()
+    await see('生成排名后，服务器会用原帖作者')
+    await page.getByRole('button', { name: '扫码登录 B 站' }).click()
+    await see('测试作者')
+    await page.goto(drawURL(event, site))
+    await see('访客采集')
+    await see('原始记录 7')
+    await see('入选 5')
+    assert.equal(await page.locator('.server-task').count(), 0)
+    await fit()
+    await snap('server-public')
+    serverClock = atRound(serverProof.beacon.round)
+    await hosted.tick()
+    await hosted.tick()
+    const finalDraw = await verify(await waitForJob('complete'))
+    assert.equal(finalDraw.result.review.checks.length, 2)
+    await page.clock.setFixedTime(new Date(serverClock * 1000))
+    await page.reload()
+    await see('关注核验已结束')
+    await see('名单来源 · 服务器直接采集')
+    await fit()
+  } finally {
+    hosted.app.server.closeAllConnections()
+    await hosted.app.close()
   }
   assert.deepEqual(errs, [])
   console.log(

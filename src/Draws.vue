@@ -113,7 +113,12 @@ onMounted(load)
           >
         </div>
         <small
-          >{{ prizeSummary(e.rules) }} ·
+          >{{
+            e.rules.collection
+              ? t('服务器采集', 'Server collection')
+              : t('主办方提交', 'Host submission')
+          }}
+          · {{ prizeSummary(e.rules) }} ·
           {{ e.round ? t('开奖', 'Draw') : t('参与截止', 'Entries close') }}
           {{ time(e.round ? atRound(e.round) : e.rules.cutoff) }}</small
         >
@@ -124,8 +129,8 @@ onMounted(load)
         :current="now()"
         :reviewing="e.reviewing"
         :drawn="e.done"
-        :frozen="!!e.size"
-      /><ChevronRight /></RouterLink>
+        :frozen="!!e.size" /><ChevronRight
+    /></RouterLink>
   </section>
 </template>
 <style scoped>

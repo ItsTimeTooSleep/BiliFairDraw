@@ -42,16 +42,16 @@ export const chapters = computed(() => [
     host: [
       t('截止后，重新读一次名单', 'Collect again after entries close'),
       t(
-        '在管理页点「获取参与名单」。截止前的预览不能直接提交。用扩展重新读取，按已公布的规则筛选。',
-        'Select “Get participants” in the host view. Use the extension to collect fresh records under the published rules. Previews from before closing cannot be submitted.',
+        '服务器采集可提前预约，截止后自动筛选并锁定。选择本地插件时，在管理页点「获取参与名单」，截止前的预览不能直接提交。',
+        'Schedule server collection to filter and lock the list after closing. For the extension, select “Get participants” after closing. Earlier previews cannot be submitted.',
       ),
       t(
         '对照原帖检查数量，搜索几个临近截止时间的 UID。遇到缺页或读取中断，先查明原因再重试。',
         'Check the counts against the post and look up UIDs near the deadline. Investigate missing pages or interrupted collection before retrying.',
       ),
       t(
-        '导出预览，请另一位观众独立读取并比对。若有漏人，趁名单还没冻结核实并重新采集。',
-        'Export the preview and ask a viewer to collect records independently. Resolve omissions and collect again before locking.',
+        '本地采集可导出预览，邀请观众独立比对。服务器采集不能手动替换名单，若采集失败，可在管理页重试。',
+        'Export local previews for independent comparison. Hosts cannot replace server lists. Retry interrupted collection on the management page.',
       ),
     ],
     guest: [
@@ -154,8 +154,8 @@ export const chapters = computed(() => [
         'When the countdown ends the service fetches public randomness from drand. If delayed, keep the same draw and check back later.',
       ),
       t(
-        '若选了「开奖后核验」关注，用原帖作者账号登录 B 站，点「开始核验关注」，按排名依次核验。',
-        'For follow checks after ranking, sign in as the post author and start follow checks. Follow the ranking in order.',
+        '若选了「开奖后核验」关注，用原帖作者账号登录 B 站。服务器模式请在管理页扫码，本地模式点「开始核验关注」。',
+        'Sign in as the author for follow checks after ranking. Scan the QR code for server collection or start checks with the extension.',
       ),
       t(
         '查询失败时稍后继续。核验结束前排名仍是暂定的，等结果确定再联系中奖者。',
@@ -173,8 +173,8 @@ export const chapters = computed(() => [
         'For follow checks after ranking, review the decisions and replacements in order. Wait for the final list.',
       ),
       t(
-        '核验结论由 UP 主报告。若与你的记录不一致，保留证据并联系 UP 主。',
-        'The host reports follow status. If a decision differs from your records, keep the evidence and contact the host.',
+        '活动页标明名单来源。服务器采集由服务器核验关注，本地采集由 UP 主报告。若与你的记录不一致，保留证据并联系 UP 主。',
+        'Check the list source. The server checks follows for server lists. Hosts report local checks. Keep evidence of discrepancies and contact the host.',
       ),
     ],
     system: t(

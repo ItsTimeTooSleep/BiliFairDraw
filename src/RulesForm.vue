@@ -187,8 +187,8 @@ function reset() {
           <p v-if="needsReactions(value)" class="muted">
             {{
               t(
-                '点赞和转发以读取时为准。名单不完整时需手动导入。',
-                'Likes and reposts are checked at collection. Import records if the list is incomplete.',
+                '点赞和转发以读取时为准。记录不完整时会暂停采集。',
+                'Likes and reposts are checked at collection. Incomplete records pause collection.',
               )
             }}
           </p>

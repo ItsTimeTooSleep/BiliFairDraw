@@ -24,7 +24,9 @@ export function entryStatus(event: Event, uid: string, includeComment = false) {
     if (decision && !decision.following)
       return (
         prefix +
-        t('主办方报告未关注，已跳过', 'Skipped, reported as not following')
+        (rules.collection
+          ? t('服务器核验未关注，已跳过', 'Skipped after server follow check')
+          : t('主办方报告未关注，已跳过', 'Skipped, reported as not following'))
       )
     if (review.next)
       return (

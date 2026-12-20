@@ -1,7 +1,7 @@
 import { md5 } from '@noble/hashes/legacy'
 import { bytesToHex } from '@noble/hashes/utils'
 
-// Bilibili's Web API query format. These public image names come from /nav.
+// Shared Bilibili Web API query format. These public image names come from /nav.
 // MD5 is limited to API compatibility and never used for draw commitments.
 const order = [
   46, 47, 18, 2, 53, 8, 23, 32, 15, 50, 10, 31, 58, 3, 45, 35, 27, 43, 5, 49,

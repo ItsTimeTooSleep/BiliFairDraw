@@ -19,10 +19,15 @@ test('CLA applies only to shared contributions, including moves and scope change
     'utf8',
   )
   assert.deepEqual(sharedPaths(policy).sort(), [
+    'core/apiErrors.ts',
+    'core/collection.ts',
     'core/filters.ts',
+    'core/interactions.ts',
     'core/notices.ts',
+    'core/profiles.ts',
     'core/protocol.ts',
     'core/timestamp.ts',
+    'core/wbi.ts',
     'src/theme.css',
   ])
   assert.throws(() => sharedPaths(''), /LICENSING/)

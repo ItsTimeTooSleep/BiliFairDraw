@@ -108,6 +108,18 @@ export function error(e: any) {
       '本地服务未接受这份规则，可能仍在运行旧版。请重启本地抽奖服务并刷新页面后重试。',
       'The local service rejected these rules and may be out of date. Restart the local draw service and refresh this page.',
     ),
+    login: t(
+      '无法完成 B 站登录，请重新扫码或稍后再试。',
+      'Bilibili sign-in failed. Scan a new code or try later.',
+    ),
+    expired: t(
+      '请重新扫码登录 B 站后继续。',
+      'Scan a new code to sign in to Bilibili and continue.',
+    ),
+    interrupted: t(
+      '上次任务已中断，请重新开始。',
+      'The last task was interrupted. Start again.',
+    ),
     few: t(
       '有效人数不足，无法分配全部中奖与候补名额。',
       'Not enough participants for all places.',
