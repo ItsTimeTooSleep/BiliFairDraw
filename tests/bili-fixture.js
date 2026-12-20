@@ -23,7 +23,16 @@ globalThis.fetch = async (input) => {
   if (u.pathname.endsWith('/relation'))
     return payload({
       be_relation: {
-        attribute: u.searchParams.get('mid') === '12' ? 0 : 2,
+        attribute:
+          u.searchParams.get('mid') === '12'
+            ? 0
+            : u.searchParams.get('mid') === '11'
+              ? 6
+              : 2,
+        mtime:
+          { 10: 1775001601, 12: 0, 11: 1775001600 }[
+            u.searchParams.get('mid')
+          ] ?? 1700000000,
       },
     })
   if (u.pathname.endsWith('/detail'))

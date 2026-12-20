@@ -6,6 +6,7 @@ import { type Entry, type Event as Draw, normalize } from '../core/protocol.ts'
 
 export const connected = ref(extension)
 let supportsReview = extension
+let supportsFollowTime = extension
 const post = (data: object) =>
   window.postMessage({ channel: 'bfd-request-1', ...data }, location.origin)
 if (!offline && !extension) {
@@ -18,6 +19,7 @@ if (!offline && !extension) {
     ) {
       connected.value = true
       supportsReview = ev.data.followReview === true
+      supportsFollowTime = ev.data.followTime === true
     }
   })
   post({ type: 'ping' })
@@ -44,6 +46,8 @@ export async function collect(
     return { count: rows.length, entries: selectComments(rows, draw.rules) }
   }
   if (!connected.value) throw Error('bridge')
+  if (draw.rules.filters?.followMode === 'afterWithTime' && !supportsFollowTime)
+    throw Error('updateExtension')
   if (draw.rules.filters?.followMode && !supportsReview)
     throw Error('updateExtension')
   return new Promise<{ count: number; entries: Entry[] }>((resolve, reject) => {
@@ -89,7 +93,8 @@ export async function collect(
         } else if (msg.candidate) {
           saving = true
           try {
-            const item = await save(msg.candidate.uid, msg.candidate.following)
+            const { uid, following, late } = msg.candidate
+            const item = await save(uid, following, late)
             if (!signal.aborted) {
               timeout()
               post({ type: 'saved', id, item })

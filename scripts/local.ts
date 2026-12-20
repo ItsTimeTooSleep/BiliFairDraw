@@ -32,8 +32,13 @@ async function run() {
     })
   if (command === 'check') {
     const draw = await verify(data)
-    const { uid, following } = read(records)
-    return recordFollow(draw, { uid, following, at: now() })
+    const { uid, following, late } = read(records)
+    return recordFollow(draw, {
+      uid,
+      following,
+      ...(late !== undefined ? { late } : {}),
+      at: now(),
+    })
   }
   const e = await validate(data)
   check(!data.result)

@@ -358,11 +358,16 @@ async function reviewFollows() {
       e.value,
       c.signal,
       () => {},
-      async (uid, following) => {
+      async (uid, following, late) => {
         const event = e.value!
         const review = event.result?.review
         check(
-          review?.next && uid === review.next && typeof following === 'boolean',
+          review?.next &&
+            uid === review.next &&
+            typeof following === 'boolean' &&
+            (event.rules.filters?.followMode === 'afterWithTime'
+              ? typeof late === 'boolean' && (!late || following)
+              : late === undefined),
           'mismatch',
         )
         c.signal.throwIfAborted()
@@ -373,10 +378,16 @@ async function reviewFollows() {
             index: review.checks.length,
             uid,
             following,
+            late,
           },
           owner,
         )
-        check(item.uid === uid && item.following === following, 'mismatch')
+        check(
+          item.uid === uid &&
+            item.following === following &&
+            item.late === late,
+          'mismatch',
+        )
         const next = recordFollow(event, item)
         pinChecks(next)
         e.value = next

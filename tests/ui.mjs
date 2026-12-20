@@ -14,8 +14,8 @@ import {
 import { service } from '../../BiliFairDraw-Cloud/service.ts'
 import { notices, drawURL } from '../core/notices.ts'
 import { now, atRound, verify } from '../core/protocol.ts'
-import { reviewRules, reviewList } from './review-fixture.ts'
-import signed from './review.json' with { type: 'json' }
+import { timedRules, reviewList } from './review-fixture.ts'
+import signed from './timed-review.json' with { type: 'json' }
 import { example } from '../core/example.ts'
 import { randomBytes } from 'node:crypto'
 const root = process.cwd(),
@@ -996,6 +996,7 @@ try {
   await page.getByLabel('关注作者', { exact: true }).check()
   const timing = page.getByRole('combobox', { name: '关注核验方式' })
   assert.match(await timing.innerText(), /开奖后核验/)
+  await see('不公开具体关注时间')
   await timing.click()
   await page.getByRole('option', { name: '开奖前核验' }).click()
   await page.getByLabel('评论', { exact: true }).uncheck()
@@ -1570,7 +1571,7 @@ try {
       method: 'POST',
       url: '/api/events',
       headers,
-      payload: reviewRules,
+      payload: timedRules,
     })
   ).json()
   const path = '/api/events/' + registered.id
@@ -1595,7 +1596,7 @@ try {
     ([id, key]) => localStorage.setItem('owner.' + id, key),
     [registered.id, hostKey],
   )
-  assert.equal(order[0], '12')
+  assert.deepEqual(order.slice(0, 4), ['10', '12', '11', '13'])
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(url + '/manage/' + registered.id)
   await see('随机排名已生成')
@@ -1610,9 +1611,16 @@ try {
   await page.getByRole('button', { name: '继续核验关注' }).click()
   await see('关注核验已结束')
   const completed = await verify((await plain.inject(path)).json())
-  assert.deepEqual(completed.result.ranking, order.slice(1, 3))
+  assert.deepEqual(completed.result.ranking, order.slice(2, 4))
+  assert.deepEqual(
+    completed.result.review.checks.map((c) => c.late),
+    [true, false, false, false],
+  )
   await page.goto(drawURL(completed, url))
   await page.getByText('查看核验与递补记录').click()
+  await see('截止后关注，跳过')
+  await page.getByPlaceholder('输入 UID 查询参与和中奖状态').fill(order[0])
+  await see('截止后关注，已跳过')
   await see('未关注，跳过')
   await see('通过 · 候补 #1')
   await fit()
@@ -1620,6 +1628,7 @@ try {
   await page.locator('.language').click()
   await page.getByTitle('Toggle dark mode').click()
   await see('Follow checks complete')
+  await see('Followed after closing, skipped')
   await fit()
   await snap('review-en')
   await page.locator('.language').click()
@@ -1632,6 +1641,8 @@ try {
   })
   await see('已复算随机排名和递补顺序')
   await see('关注核验已结束')
+  await page.getByText('查看核验与递补记录').click()
+  await see('截止后关注，跳过')
   await browser.setOffline(false)
   await page.goto(url + '/not-found')
   await see('找不到这个页面')

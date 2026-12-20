@@ -15,7 +15,7 @@ import {
   Search,
   ClipboardCopy,
 } from 'lucide-vue-next'
-import { prizeGroups, type Event } from '../core/protocol.ts'
+import { passedFollow, prizeGroups, type Event } from '../core/protocol.ts'
 import { t, time, copy } from './ui'
 import { exportFile } from './client'
 const props = defineProps<{
@@ -38,8 +38,8 @@ const history = computed(() => {
     if (passed >= count + reserves) break
     const item = decisions.value.get(uid)
     if (!item) break
-    if (item.following) passed++
-    rows.push({ ...item, rank: i + 1, place: item.following ? passed : 0 })
+    const place = passedFollow(item) ? ++passed : 0
+    rows.push({ ...item, rank: i + 1, place })
   }
   return rows
 })
@@ -60,6 +60,8 @@ const status = computed(() => {
     const candidate = review.value.order.indexOf(uid) + 1
     const decision = decisions.value.get(uid)
     const prefix = t('随机排名 #', 'Random rank #') + candidate + ' · '
+    if (decision?.late)
+      return prefix + t('截止后关注，已跳过', 'Skipped, followed after closing')
     if (decision && !decision.following)
       return (
         prefix +
@@ -171,8 +173,8 @@ const status = computed(() => {
       <p class="muted">
         {{
           t(
-            '关注状态由主办方报告，时间为服务器记录时间。公开证明无法验证实际关注关系。',
-            'The host reports follow status. Times show when the server recorded each report. The proof cannot verify the follow itself.',
+            '核验结论由主办方报告。公开证明可复算递补顺序，无法独立验证关注关系或关注时间。',
+            'The host reports the checks. The proof verifies substitutions but cannot establish whether or when someone followed.',
           )
         }}
       </p>
@@ -187,14 +189,16 @@ const status = computed(() => {
         >
           <b>#{{ row.rank }} · UID {{ row.uid }}</b>
           <span>{{
-            !row.following
-              ? t('未关注，跳过', 'Not following, skipped')
-              : row.place <= event.rules.count
-                ? t('通过 · 名额 #', 'Passed · Place #') + row.place
-                : t('通过 · 候补 #', 'Passed · Reserve #') +
-                  (row.place - event.rules.count)
+            row.late
+              ? t('截止后关注，跳过', 'Followed after closing, skipped')
+              : !row.following
+                ? t('未关注，跳过', 'Not following, skipped')
+                : row.place <= event.rules.count
+                  ? t('通过 · 名额 #', 'Passed · Place #') + row.place
+                  : t('通过 · 候补 #', 'Passed · Reserve #') +
+                    (row.place - event.rules.count)
           }}</span>
-          <small>{{ time(row.at) }}</small>
+          <small>{{ t('记录于 ', 'Recorded ') }}{{ time(row.at) }}</small>
         </div>
         <button v-if="shown < history.length" class="text" @click="shown += 50">
           {{ t('显示更多', 'Show more') }}

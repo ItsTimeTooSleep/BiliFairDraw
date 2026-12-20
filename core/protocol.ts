@@ -91,8 +91,11 @@ export interface Beacon {
 export interface FollowCheck {
   uid: string
   following: boolean
+  // Only a cutoff comparison leaves the author's device.
+  late?: boolean
   at: number
 }
+export const passedFollow = (item: FollowCheck) => item.following && !item.late
 export interface FollowReview {
   order: string[]
   checks: FollowCheck[]
@@ -432,7 +435,8 @@ export function reviewResult(
   order: string[],
   checks: FollowCheck[],
 ) {
-  check(rules.filters?.followMode === 'after' && Array.isArray(checks))
+  check(rules.filters?.followMode && Array.isArray(checks))
+  const timed = rules.filters.followMode === 'afterWithTime'
   const decisions = new Map<string, boolean>()
   const ranking: string[] = []
   const review: FollowReview = { order, checks }
@@ -452,11 +456,15 @@ export function reviewResult(
           Number.isSafeInteger(item.at) &&
           item.at >= at &&
           item.at < 4102444800 &&
-          Object.keys(item).length === 3,
+          (timed
+            ? Object.keys(item).length === 4 &&
+              typeof item.late === 'boolean' &&
+              (!item.late || item.following)
+            : Object.keys(item).length === 3 && !Object.hasOwn(item, 'late')),
         'invalid',
       )
       at = item.at
-      decisions.set(uid, item.following)
+      decisions.set(uid, passedFollow(item))
     }
     if (decisions.get(uid)) ranking.push(uid)
   }
@@ -500,7 +508,7 @@ export async function resolveDraw(e: Event, beacon: Beacon): Promise<Event> {
         signature: beacon.signature,
         randomness: beacon.randomness,
       },
-      ...(event.rules.filters?.followMode === 'after'
+      ...(event.rules.filters?.followMode
         ? reviewResult(event.rules, event.round, order, [])
         : {
             ranking: order.slice(0, event.rules.count + event.rules.reserves),

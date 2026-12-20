@@ -15,9 +15,9 @@ defineProps<{ video: boolean; errors: FieldErrors }>()
 const start = defineModel<string>('start', { required: true })
 const value = defineModel<Filters>({ required: true })
 const followMode = computed<'before' | 'after'>({
-  get: () => value.value.followMode ?? 'before',
+  get: () => (value.value.followMode ? 'after' : 'before'),
   set(mode) {
-    if (mode === 'after') value.value.followMode = 'after'
+    if (mode === 'after') value.value.followMode = 'afterWithTime'
     else delete value.value.followMode
   },
 })
@@ -174,8 +174,8 @@ function reset() {
               {{
                 value.followMode
                   ? t(
-                      '排名生成后，作者用扩展按顺序核验，未关注者自动跳过。公开核验状态和时间。',
-                      'After ranking, the author checks candidates in order with the extension. Non-followers are skipped. Status and time are public.',
+                      '开奖后按排名核验。未关注、截止后才关注或重新关注的用户会被跳过。公开核验结论和记录时间，不公开具体关注时间。',
+                      'Follow by closing and stay followed until checked. New or renewed follows after closing are skipped. Only the decision and check time are public.',
                     )
                   : t(
                       '获取名单时核验所有参与者。粉丝列表不完整时会逐人补查，可能需要较长时间。',

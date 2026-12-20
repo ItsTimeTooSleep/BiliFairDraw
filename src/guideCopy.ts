@@ -70,8 +70,8 @@ export const chapters = computed(() => [
       ),
     ],
     system: t(
-      '扩展按规则筛选，但删评、折叠或权限限制都可能导致遗漏。点赞和关注以读取时的状态为准。',
-      'The extension filters visible records. Deletions, hidden comments and access limits can cause gaps. Likes and follows reflect the time of the check.',
+      '删评、折叠或权限限制可能导致遗漏。点赞以读取时为准。若活动要求截止前关注，请保持关注直到核验完成。',
+      'Deleted or hidden comments and access limits can cause gaps. Likes are checked at collection. If a follow is required by closing, stay followed through verification.',
     ),
   },
   {
@@ -178,8 +178,8 @@ export const chapters = computed(() => [
       ),
     ],
     system: t(
-      '系统用约定轮次验签并计算排名。开奖后核验关注时可复算递补顺序，证明无法验证真实关注状态。',
-      'The system verifies the fixed round and ranks entries. The proof can replay replacements but cannot establish actual follow status.',
+      '系统用约定轮次验签并计算排名。新活动开奖后核验时会跳过未关注和截止后关注的人。证明可复算递补顺序，无法独立验证关注时间。',
+      'The system verifies the fixed round and ranks entries. New post-draw checks skip non-followers and late follows. The proof replays substitutions but cannot verify follow times independently.',
     ),
   },
   {

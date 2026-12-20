@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { reviewRules, reviewList } from './review-fixture.ts'
+import timed from './timed-review.json' with { type: 'json' }
+import { reviewRules, timedRules, reviewList } from './review-fixture.ts'
 import signed from './review.json' with { type: 'json' }
 import {
   atRound,
@@ -15,7 +16,7 @@ import {
   type Event,
 } from '../core/protocol.ts'
 import { defaults, requirements, selectComments } from '../core/filters.ts'
-import { capture, reviewFollowers } from '../src/capture.ts'
+import { capture, followReport, reviewFollowers } from '../src/capture.ts'
 
 const base = register(reviewRules, reviewRules.cutoff)
 const frozen = freeze(base, reviewList, signed.at, signed.timestamp)
@@ -126,6 +127,56 @@ test('signed ranking, skipped UID, reserve promotion, log history and proof repl
   }
 })
 
+test('follow cutoff includes the last second and never accepts an invalid time', () => {
+  const { cutoff } = timedRules
+  assert.deepEqual(followReport(true, cutoff, cutoff), {
+    following: true,
+    late: false,
+  })
+  assert.deepEqual(followReport(true, cutoff + 1, cutoff), {
+    following: true,
+    late: true,
+  })
+  assert.deepEqual(followReport(false, 0, cutoff), {
+    following: false,
+    late: false,
+  })
+  for (const bad of [
+    undefined,
+    null,
+    '123',
+    0,
+    -1,
+    NaN,
+    cutoff + 0.5,
+    Date.now(),
+    Math.floor(Date.now() / 1000) + 3600,
+  ])
+    assert.throws(() => followReport(true, bad, cutoff), /followTime/)
+  assert.equal(followReport(true, undefined).late, undefined)
+  assert.equal(requirements(timedRules.filters).includes('following'), false)
+  assert.notEqual(
+    register({ ...reviewRules, filters: timedRules.filters }).rulesHash,
+    base.rulesHash,
+  )
+  assert.throws(
+    () =>
+      register({
+        ...reviewRules,
+        filters: { ...defaults, followMode: 'afterWithTime' },
+      }),
+    /filters/,
+  )
+  assert.throws(() =>
+    reviewResult(
+      reviewRules,
+      frozen.round,
+      ['1'],
+      [{ uid: '1', following: true, late: false, at }],
+    ),
+  )
+})
+
 const nav = {
   isLogin: true,
   mid: 42,
@@ -135,6 +186,65 @@ const nav = {
   },
 }
 const respond = (data: unknown) => Response.json({ code: 0, data })
+test('timed review pauses on missing mtime, retries the same UID and replays only public decisions', async (t) => {
+  const lock = freeze(
+    register(timedRules, timedRules.cutoff),
+    reviewList,
+    timed.at,
+    timed.timestamp,
+  )
+  let draw = await resolveDraw(lock, timed.beacon)
+  const order = draw.result!.review!.order
+  const tried: string[] = []
+  const replies = [
+    { attribute: 2, mtime: timedRules.cutoff + 1 },
+    { attribute: 6 },
+    { attribute: 6, mtime: timedRules.cutoff },
+    { attribute: 0, mtime: 0 },
+    { attribute: 2, mtime: timedRules.cutoff - 1 },
+  ]
+  t.mock.method(globalThis, 'fetch', async (input: string) => {
+    if (input.endsWith('/nav')) return respond(nav)
+    if (input.includes('/view?'))
+      return respond({ aid: 123, owner: { mid: 42 } })
+    const url = new URL(input)
+    assert.equal(url.pathname, '/x/space/wbi/acc/relation')
+    tried.push(url.searchParams.get('mid')!)
+    return respond({
+      relation: { attribute: 2, mtime: 1 },
+      be_relation: replies.shift(),
+    })
+  })
+  const run = () =>
+    reviewFollowers(
+      draw,
+      new AbortController().signal,
+      async (uid, following, late) => {
+        const item = { uid, following, late, at: atRound(lock.round) }
+        draw = recordFollow(draw, item)
+        return item
+      },
+      () => {},
+    )
+  await assert.rejects(run(), /followTime/)
+  const paused = draw
+  assert.deepEqual(draw.result!.ranking, [])
+  assert.deepEqual(draw.result!.review!.checks, [
+    { uid: order[0], following: true, late: true, at: atRound(lock.round) },
+  ])
+  assert.equal(draw.result!.review!.next, order[1])
+  await run()
+  assert.deepEqual(tried, [order[0], order[1], order[1], order[2], order[3]])
+  assert.deepEqual(draw.result!.ranking, [order[1], order[3]])
+  await verify(draw, paused)
+  const modified = structuredClone(draw)
+  modified.result!.review!.checks[0].late = false
+  await assert.rejects(verify(modified, paused), /changed/)
+  await assert.rejects(verify(modified))
+  delete modified.result!.review!.checks[0].late
+  await assert.rejects(verify(modified), /invalid/)
+})
+
 test('complete fan lists avoid lookups, incomplete lists only prove membership', async (t) => {
   const lookedUp: string[] = []
   let count = 4

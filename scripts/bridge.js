@@ -34,7 +34,8 @@ if (ALLOWED.includes(location.origin) && window === top) {
     )
       return
     if (data.type === 'ping') {
-      if (chrome.runtime?.id) reply({ ready: true, followReview: true })
+      if (chrome.runtime?.id)
+        reply({ ready: true, followReview: true, followTime: true })
       return
     }
     if (data.type === 'cancel' && active?.id === data.id) {
@@ -79,5 +80,5 @@ if (ALLOWED.includes(location.origin) && window === top) {
       reply({ id, error: 'bridge' })
     }
   })
-  reply({ ready: true })
+  reply({ ready: true, followReview: true, followTime: true })
 }

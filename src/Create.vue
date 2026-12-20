@@ -57,6 +57,9 @@ const options = ref<Filters>({
   ...structuredClone(defaults),
   ...JSON.parse(sessionStorage.options || 'null'),
 })
+// Only migrate unfinished drafts, never change registered rules.
+if (options.value.followMode === 'after')
+  options.value.followMode = 'afterWithTime'
 watch(options, () => (sessionStorage.options = JSON.stringify(options.value)), {
   deep: true,
 })

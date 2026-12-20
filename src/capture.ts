@@ -1,6 +1,7 @@
 import JSONbig from 'json-bigint'
 import { webQuery } from './wbi.ts'
 import {
+  now,
   recordFollow,
   type Event as Draw,
   type FollowCheck,
@@ -22,6 +23,7 @@ const captureErrors = new Set([
   'occupied',
   'transfer',
   'metadata',
+  'followTime',
   'author',
   'emptySource',
   'partial',
@@ -86,14 +88,18 @@ async function sourceApi(
       'author',
     )
   }
-  async function following(uid: string) {
+  async function following(uid: string, cutoff?: number) {
     check(/^[1-9]\d{0,19}$/.test(uid), 'records')
-    if (uid === author) return false
+    if (uid === author) return followReport(false, undefined, cutoff)
     await pause()
     const relation = await api('x/space/wbi/acc/relation', { mid: uid })
     const value = relation.be_relation?.attribute
     check([0, 2, 6, 128].includes(value), 'metadata')
-    return value === 2 || value === 6
+    return followReport(
+      value === 2 || value === 6,
+      relation.be_relation.mtime,
+      cutoff,
+    )
   }
   return { api, author, video, info, pause, following }
 }
@@ -176,9 +182,29 @@ async function fanList(
   return { ids, complete: false }
 }
 
+// Keep the raw Bilibili timestamp local. A missing time for a follower
+// must never turn into an irreversible skip or a pass.
+export function followReport(
+  following: boolean,
+  mtime: unknown,
+  cutoff?: number,
+) {
+  if (cutoff === undefined) return { following, late: undefined }
+  if (!following) return { following, late: false }
+  if (
+    typeof mtime !== 'number' ||
+    !Number.isSafeInteger(mtime) ||
+    mtime <= 0 ||
+    mtime > now()
+  )
+    throw Error('followTime')
+  return { following, late: mtime > cutoff }
+}
+
 export type SaveFollow = (
   uid: string,
   following: boolean,
+  late?: boolean,
 ) => Promise<FollowCheck>
 export async function reviewFollowers(
   draw: Draw,
@@ -188,14 +214,21 @@ export async function reviewFollowers(
 ) {
   check(draw.result?.review?.next, 'mismatch')
   const session = await sourceApi(draw.rules.source, signal, true, progress)
+  const cutoff =
+    draw.rules.filters?.followMode === 'afterWithTime'
+      ? draw.rules.cutoff
+      : undefined
   let current = draw
   while (current.result?.review?.next) {
     signal.throwIfAborted()
     const uid = current.result.review.next
-    const following = await session.following(uid)
+    const { following, late } = await session.following(uid, cutoff)
     signal.throwIfAborted()
-    const item = await save(uid, following)
-    check(item.uid === uid && item.following === following, 'mismatch')
+    const item = await save(uid, following, late)
+    check(
+      item.uid === uid && item.following === following && item.late === late,
+      'mismatch',
+    )
     current = recordFollow(current, item)
   }
 }
@@ -294,7 +327,8 @@ export async function capture(
     let done = 0
     for (const [uid, group] of candidates) {
       const following =
-        fans.ids.has(uid) || (!fans.complete && (await session.following(uid)))
+        fans.ids.has(uid) ||
+        (!fans.complete && (await session.following(uid)).following)
       for (const row of group) row.following = following
       progress(++done)
     }

@@ -54,14 +54,18 @@ keep 为 all 时每条有效评论计一次，按 UID 数值、时间、ID 数�
 
 ## 关注核验与递补
 
-原有 BFD/2 规则不变。仅当 `filters.follow=true` 时允许附加 `followMode:"after"`，该字段与其他条件一起计入规则摘要，之后不可更改。省略字段的关注活动在采集时筛选关注，仍使用原证明格式。新建活动勾选关注时，网页默认选择开奖后核验。
+仅当 `filters.follow=true` 时可设置 `followMode`。该字段计入规则摘要，登记后不可更改。省略字段表示采集时筛选关注。旧版 `"after"` 按核验时是否关注判断，保持原有证明格式。网页新建活动默认使用 `"afterWithTime"`，开奖后按排名核验关注和参与截止时间。
+
+新模式下，扩展以原帖作者身份查询候选人的 `be_relation`。属性 2、6 表示当前关注。此时 `mtime` 必须是有效的正整数 Unix 秒且不晚于查询时的本机时间，缺失或异常时暂停并保留当前 UID。仅在本机比较 `mtime > rules.cutoff` 得到布尔值 `late`，等于截止秒有效。未关注（属性 0、128 或作者本人）记为 `following=false, late=false`，未知属性暂停。原始关注时间不进入公开证明。
+
+新模式每条核验记录及提交请求都须在下述原格式上增加布尔字段 `late`。只有 `following=true, late=false` 通过。`following=true, late=true` 表示截止后关注（含重新关注），跳过并递补。`following=false, late=true` 无效。旧模式的核验记录不得增加该字段。服务和验证器按登记的模式复算，不接受用旧记录代替新结论。
 
 1. 开奖后核验模式下，采集和导入忽略 following，先按其余条件筛选、去重并冻结候选名单。例如相同正文仅保留最早一条时，即使该条之后未通过核验，也不会重新启用后来被去重的评论。
 2. 由原算法计算全部得分，按原顺序生成完整 UID 数组 `result.review.order`。依次读取 `result.review.checks` 中的 `{uid,following,at}`。每个首次遇到的 UID 只能提交一次，following 必须是布尔值，at 是服务器记录的 Unix 秒，不早于目标轮次，且不得倒退。逐条模式下重复 UID 复用首次决定，每个通过的名次分别占用一个名额。
 3. 通过者按顺序加入 ranking，先填中奖、再填候补。遇到尚未核验的 UID 时暂停，将它写入 `review.next`。此时 ranking 为暂定结果。名额填满或用完全部候选时结束，省略 next，空缺不再补抽。拒绝越序、跳号、重复或结束后追加。验证器独立重排、重放记录并核对完整证明。给定之前的核验证明时还核对已保存的记录前缀。
 4. 仅主办方可向 `POST /api/events/{id}/checks` 提交 `{rulesHash,index,uid,following}`，index 是已提交的不同 UID 数。查询失败不产生决定。每次成功与历史日志在同一事务中写入。记录反映主办方报告，签名和时间戳无法证明关注本身、关注发生时间或主办方及时完成了核验。
 
-复算样例见 `tests/review-fixture.ts`、`tests/review.json` 和 `tests/review.test.ts`。使用虚构参与者和真实的第 34985024 轮信标，第一名未关注，第二名和第三名通过，分别成为中奖者和候补。
+新版样例 `tests/timed-review.json` 使用第 34988587 轮，覆盖截止后关注、截止当秒关注和中断续查。旧版复算样例见 `tests/review-fixture.ts`、`tests/review.json` 和 `tests/review.test.ts`。使用虚构参与者和真实的第 34985024 轮信标，第一名未关注，第二名和第三名通过，分别成为中奖者和候补。
 
 ## 外部公示与见证
 

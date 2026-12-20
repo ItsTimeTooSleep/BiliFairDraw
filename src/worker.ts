@@ -42,7 +42,7 @@ chrome.runtime.onConnect.addListener((port) => {
         await reviewFollowers(
           draw,
           controller.signal,
-          (uid, following) =>
+          (uid, following, late) =>
             new Promise((resolve, reject) => {
               const close = () => {
                 acknowledge = undefined
@@ -61,7 +61,7 @@ chrome.runtime.onConnect.addListener((port) => {
               controller.signal.addEventListener('abort', cancel, {
                 once: true,
               })
-              send({ candidate: { uid, following } })
+              send({ candidate: { uid, following, late } })
             }),
           (n) => send({ progress: n }),
         )

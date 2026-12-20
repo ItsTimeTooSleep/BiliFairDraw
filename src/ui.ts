@@ -133,6 +133,10 @@ export function error(e: any) {
       '请在同一浏览器登录原帖作者账号，再继续核验。',
       'Sign in as the post author in this browser to resume checks.',
     ),
+    followTime: t(
+      '无法确认这位用户的关注时间，核验已暂停。请稍后继续，系统会从这位用户重新核验。',
+      'The follow time could not be confirmed. Checks paused. Resume later to retry this account.',
+    ),
     reviewPaused: t(
       '核验已暂停。请检查网络后继续，已保存的记录会保留。',
       'Checks paused. Check your connection and resume. Saved checks are retained.',

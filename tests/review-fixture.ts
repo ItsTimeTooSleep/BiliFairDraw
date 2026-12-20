@@ -10,6 +10,11 @@ export const reviewRules: Rules = {
   prize: '',
   filters: { ...defaults, follow: true, followMode: 'after' },
 }
+export const timedRules: Rules = {
+  ...reviewRules,
+  filters: { ...defaults, follow: true, followMode: 'afterWithTime' },
+  timing: { mode: 'quick', seconds: 15 },
+}
 export const reviewList = Array.from({ length: 5 }, (_, n) => ({
   uid: String(n + 10),
   id: String(n + 100),

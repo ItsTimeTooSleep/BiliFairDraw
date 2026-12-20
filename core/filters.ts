@@ -15,7 +15,7 @@ export interface Filters {
   repost: boolean
   follow: boolean
   // Absence preserves BFD/2 rules created before post-draw checks existed.
-  followMode?: 'after'
+  followMode?: 'after' | 'afterWithTime'
   exclude: string[]
 }
 
@@ -54,7 +54,9 @@ export function validateFilters(f: Filters, cutoff: number, source = '') {
     Object.keys(f).every(
       (k) =>
         Object.hasOwn(defaults, k) ||
-        (k === 'followMode' && f.follow && f.followMode === 'after'),
+        (k === 'followMode' &&
+          f.follow &&
+          (f.followMode === 'after' || f.followMode === 'afterWithTime')),
     ) &&
     Object.keys(defaults).every((k) => Object.hasOwn(f, k)) &&
     ['top', 'all', 'nested', 'none'].includes(f.scope) &&
@@ -176,14 +178,21 @@ export function eligibility(r: Rules, en: boolean) {
               'One entry per UID, using the first eligible comment.',
             ),
     ...describe(r, en).map((x) => '• ' + x),
-    ...(f?.followMode
+    ...(f?.followMode === 'afterWithTime'
       ? [
           t(
-            '开奖后按随机排名核验关注，未关注者依次跳过。核验时的关注状态和记录时间将公开。',
-            'Follows are checked in rank order after the draw. Non-followers are skipped. The reported status and time are public.',
+            '开奖后按排名核验。须在参与截止时（含当秒）或之前关注，并保持到核验时。截止后新关注或重新关注都会跳过。公开核验结论和记录时间。',
+            'Checked in rank order after the draw. Follow by the closing second and stay followed until checked. New or renewed follows after closing are skipped. Decisions and check times are public.',
           ),
         ]
-      : []),
+      : f?.followMode
+        ? [
+            t(
+              '开奖后按随机排名核验关注，未关注者依次跳过。核验时的关注状态和记录时间将公开。',
+              'Follows are checked in rank order after the draw. Non-followers are skipped. The reported status and time are public.',
+            ),
+          ]
+        : []),
     ...(needsReactions(f) || followBefore(f)
       ? [
           t(
