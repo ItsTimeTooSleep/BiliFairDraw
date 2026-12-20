@@ -25,8 +25,8 @@ defineExpose({ open: () => panel.value?.open() })
     <p class="summary">
       {{
         t(
-          '开奖后打开活动详情，浏览器就会自动复算结果。想离线核对，可以点击「导出证明」，再用离线验证器打开文件。',
-          'Your browser checks the result automatically when you open a completed draw. To check it offline, select “Export proof” and open the file in the offline verifier.',
+          '开奖后打开活动详情，浏览器就会自动复算结果。想离线核对，可以点击「导出开奖证明」，再用离线验证器打开文件。',
+          'Your browser checks the result automatically when you open a completed draw. To check it offline, select “Export draw proof” and open the file in the offline verifier.',
         )
       }}
     </p>

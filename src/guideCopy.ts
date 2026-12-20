@@ -82,8 +82,8 @@ export const chapters = computed(() => [
         'Make sure there are enough entries for winners and reserves. Resolve missing or duplicate records now. Locking is permanent.',
       ),
       t(
-        '勾选确认项，点「确认名单并开始开奖」。看到倒计时后，立即准备置顶公示。',
-        'Tick the confirmation box and confirm the list to start the draw. Prepare to pin the notice as soon as the countdown appears.',
+        '可选公开入选者昵称、头像、等级和评论 30 天。勾选确认项后点「确认名单并开始开奖」，准备置顶公示。',
+        'Optionally publish names, avatars, levels and comments for 30 days. Confirm the list, then prepare to pin the notice.',
       ),
       t(
         '如果时间戳申请失败，先检查活动状态。名单仍未冻结时，再尝试确认。',
@@ -186,7 +186,7 @@ export const chapters = computed(() => [
     host: [
       t('公布结果，按顺序发奖', 'Publish results and award prizes'),
       t(
-        '在活动详情点「导出证明」。回到原帖公布结果和活动链接，说明如何核对中奖和候补顺序。',
+        '在活动详情点「导出开奖证明」。回到原帖公布结果和活动链接，说明如何核对中奖和候补顺序。',
         'Export the proof from the draw page. Share the result and link on the original post and explain how to check winners and reserves.',
       ),
       t(
@@ -201,7 +201,7 @@ export const chapters = computed(() => [
     guest: [
       t('用自己的快照复算结果', 'Verify against your own snapshot'),
       t(
-        '从活动详情「导出证明」。下载并解压离线验证器，打开 verify.html。',
+        '从活动详情「导出开奖证明」。下载并解压离线验证器，打开 verify.html。',
         'Export the proof from the draw page. Download and unzip the offline verifier and open verify.html.',
       ),
       t(

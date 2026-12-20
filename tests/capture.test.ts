@@ -247,7 +247,12 @@ test('dynamic reactions follow the offset, intersect by UID and reject loops', a
           ? [{ mid: 8, action: '转发了' }]
           : [
               { mid: 7, action: '赞了' },
-              { mid: 8, action: '赞了' },
+              {
+                mid: 8,
+                action: '赞了',
+                name: '星星',
+                face: 'https://i0.hdslb.com/bfs/face/a.jpg',
+              },
             ],
         has_more: !second || loop,
         offset,
@@ -256,7 +261,13 @@ test('dynamic reactions follow the offset, intersect by UID and reject loops', a
   })
   const collect = () =>
     capture(id, new AbortController().signal, () => {}, filters, 200)
-  const entries = selectComments(await collect(), {
+  const rows = await collect()
+  assert.equal(rows.find((row) => row.uid === '8')?.name, '星星')
+  assert.equal(
+    rows.find((row) => row.uid === '8')?.avatar,
+    'https://i0.hdslb.com/bfs/face/a.jpg',
+  )
+  const entries = selectComments(rows, {
     source: id,
     filters,
     cutoff: 200,

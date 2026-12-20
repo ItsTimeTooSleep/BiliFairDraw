@@ -2,7 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import each from './each.json' with { type: 'json' }
 import { example } from '../core/example.ts'
-import { freeze, register, resolveDraw, verify } from '../core/protocol.ts'
+import {
+  freeze,
+  register,
+  resolveDraw,
+  verify,
+  winningEntries,
+  hash,
+} from '../core/protocol.ts'
 import {
   defaults,
   eligibility,
@@ -102,6 +109,19 @@ test('per-comment chances are stable, deduplicated by ID and independently repro
   )
   const proof = await resolveDraw(frozen, each.packet)
   assert.deepEqual((await verify(proof, frozen)).result!.ranking, ['7', '7'])
+  const seed = hash([
+    proof.version,
+    proof.rulesHash,
+    proof.snapshot!.hash,
+    each.packet.randomness,
+  ])
+  const ids = ['9', '11'].sort((x, y) =>
+    hash([seed, '7', x]).localeCompare(hash([seed, '7', y])),
+  )
+  assert.deepEqual(
+    winningEntries(proof).map((row) => row.id),
+    ids,
+  )
   assert.equal(compareRecords(proof, [b, a]).matched, 2)
   assert.equal(compareRecords(proof, [b]).unconfirmed[0].id, '9')
   assert.match(

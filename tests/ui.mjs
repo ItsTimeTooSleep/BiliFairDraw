@@ -153,6 +153,26 @@ try {
     reducedMotion: 'no-preference',
   })
   const page = browser.pages()[0]
+  // Keep copied announcements in the isolated test page.
+  await page.addInitScript(() => {
+    let value = ''
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        async writeText(text) {
+          value = text
+        },
+        async readText() {
+          return value
+        },
+      },
+    })
+  })
+  await page.route('https://i0.hdslb.com/bfs/face/test.jpg', (route) =>
+    route.fulfill({
+      path: join(root, 'public/ticket.svg'),
+      contentType: 'image/svg+xml',
+    }),
+  )
   const worker =
     browser.serviceWorkers()[0] ||
     (await browser.waitForEvent('serviceworker', { timeout: 8000 }))
@@ -1161,6 +1181,8 @@ try {
   assert.deepEqual(draw[0].rules.filters.exclude, ['70', '71'])
   assert.equal(await page.locator('.notice-check').count(), 0)
   await page.getByText('获取参与名单', { exact: true }).click()
+  await see('观众0')
+  await page.locator('.records .excerpt').first().click()
   await see('123456789012345678')
   await see('入选 2')
   await page.getByLabel('名单提交说明').hover()
@@ -1176,7 +1198,7 @@ try {
     .fill('999999999999999999')
   await see('没有匹配记录')
   await page.getByRole('textbox', { name: '搜索 UID' }).clear()
-  await see('123456789012345678')
+  await see('观众20')
   for (const width of [1440, 820, 390, 320, 1200]) {
     await page.setViewportSize({ width, height: 900 })
     await fit()
@@ -1187,9 +1209,12 @@ try {
   await page.clock.setFixedTime(new Date(clock * 1000))
   await page.reload()
   await page.getByText('获取参与名单', { exact: true }).click()
+  await see('观众0')
+  await page.locator('.records .excerpt').first().click()
   await see('123456789012345678')
   await see('入选 2')
-  await page.locator('[type=checkbox]').check()
+  await page.locator('.profile-consent input').check()
+  await page.locator('.confirm input[required]').check()
   await page.getByText('确认名单并开始开奖').click()
   await page.getByRole('button', { name: '保存快照' }).waitFor()
   await page.locator('.witness-actions button').click()
@@ -1206,6 +1231,20 @@ try {
   await see('不发布也会自动开奖')
   await escapeDialog()
   assert.equal(await page.getByRole('timer').innerText(), '10:02')
+  const searchProfile = page.getByRole('textbox', { name: /搜索 UID/ })
+  await searchProfile.fill('观众20')
+  await see('观众20')
+  assert.equal(await page.locator('.records .person').count(), 1)
+  assert.equal(
+    await page.locator('.records img').first().getAttribute('loading'),
+    'lazy',
+  )
+  await searchProfile.fill('抽奖')
+  await see('观众0')
+  assert.equal(await page.locator('.records .person').count(), 2)
+  await searchProfile.clear()
+  await see('观众0')
+  assert.ok(!JSON.stringify(frozen).includes('观众0'))
   await snap('frozen')
   await page.clock.setFixedTime(new Date((clock + 60) * 1000))
   await see('09:02')
@@ -1265,10 +1304,24 @@ try {
     route.fulfill({ json: proof }),
   )
   await page.goto(drawURL(proof, url))
+  await page.locator('button.verified').waitFor()
+  assert.equal(
+    await page
+      .locator('.result .verification,.result .success,.result .warning')
+      .count(),
+    0,
+  )
+  await page.locator('button.verified').click()
   await see('本机已验证签名、名单哈希和中奖排名')
+  await page.locator('button.verified').click()
   assert.equal(await page.locator('.notice-check').count(), 0)
+  assert.equal(await page.getByRole('button', { name: '保存快照' }).count(), 0)
+  assert.equal(await page.locator('.records .person').count(), 50)
+  await page.locator('.pages button').last().click()
+  await see('51–100')
+  await page.locator('.pages button').first().click()
   const downloadProof = page.waitForEvent('download')
-  await page.getByRole('button', { name: '导出证明' }).click()
+  await page.getByRole('button', { name: '导出开奖证明' }).click()
   const exported = await (await downloadProof).path()
   assert.deepEqual(JSON.parse(readFileSync(exported, 'utf8')), proof)
   await see(proof.result.ranking[0])
@@ -1309,7 +1362,16 @@ try {
     mimeType: 'application/json',
     buffer: readFileSync(exported),
   })
+  await page.locator('button.verified').waitFor()
+  assert.equal(
+    await page
+      .locator('.result .verification,.result .success,.result .warning')
+      .count(),
+    0,
+  )
+  await page.locator('button.verified').click()
   await see('本机已验证签名、名单哈希和中奖排名')
+  await page.locator('button.verified').click()
   await see(proof.result.ranking[0])
   await page.locator('.drop input').setInputFiles({
     name: 'frozen.json',
@@ -1579,7 +1641,18 @@ try {
     method: 'POST',
     url: path + '/freeze',
     headers,
-    payload: { entries: reviewList, rulesHash: registered.rulesHash },
+    payload: {
+      entries: reviewList,
+      rulesHash: registered.rulesHash,
+      profiles: reviewList.map(({ id, uid }) => ({
+        id,
+        uid,
+        name: '小鸟' + uid,
+        level: 5,
+        avatar: 'https://i0.hdslb.com/bfs/face/test.jpg',
+        text: '今天也来参加抽奖，祝大家好运！',
+      })),
+    },
   })
   assert.equal(lock.statusCode, 200)
   reviewClock = atRound(signed.beacon.round) + 1
@@ -1600,6 +1673,8 @@ try {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(url + '/manage/' + registered.id)
   await see('随机排名已生成')
+  await see('导出当前证明')
+  assert.equal(await page.getByRole('button', { name: '保存快照' }).count(), 0)
   assert.equal(await page.getByText('中奖名单', { exact: true }).count(), 0)
   await fit()
   await snap('review-start')
@@ -1617,6 +1692,44 @@ try {
     [true, false, false, false],
   )
   await page.goto(drawURL(completed, url))
+  const card = page.locator('.result .winner-card').first()
+  await card.getByText('小鸟11').waitFor()
+  await card.getByText('LV5').waitFor()
+  await card.getByText('今天也来参加抽奖，祝大家好运！').click()
+  await card.getByText('ID 101').waitFor()
+  assert.ok(
+    (await card.getByText('原评论').getAttribute('href')).endsWith('#reply101'),
+  )
+  const clipboard = () => page.evaluate(() => navigator.clipboard.readText())
+  await card.getByText('复制 @').click()
+  assert.equal((await clipboard()).trim(), '@小鸟11')
+  await page.getByText('复制全部 @').click()
+  assert.equal((await clipboard()).trim(), '@小鸟11')
+  await page.getByText('复制开奖公告').click()
+  const announcement = await clipboard()
+  assert.ok(
+    announcement.includes('@小鸟11') &&
+      announcement.includes(drawURL(completed, url)) &&
+      !announcement.includes('小鸟13'),
+  )
+  await page.getByText('复制全部 UID').click()
+  assert.equal(await clipboard(), '11')
+  await see('导出开奖证明')
+  assert.equal(await page.locator('.result .reserve').count(), 0)
+  await page.locator('.reserves summary').click()
+  await page.locator('.result .reserve').getByText('小鸟13').waitFor()
+  await page.locator('.reserves summary').click()
+  await page.locator('.toast').waitFor({ state: 'hidden' })
+  for (const width of [1440, 1024, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 860 })
+    await fit()
+    if (width === 1440 || width === 390)
+      await page.locator('.result').screenshot({
+        path: join(work, 'winner-' + width + '.png'),
+        animations: 'disabled',
+      })
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
   await page.getByText('查看核验与递补记录').click()
   await see('截止后关注，跳过')
   await page.getByPlaceholder('输入 UID 查询参与和中奖状态').fill(order[0])
@@ -1639,6 +1752,7 @@ try {
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(completed)),
   })
+  await page.locator('button.verified').click()
   await see('已复算随机排名和递补顺序')
   await see('关注核验已结束')
   await page.getByText('查看核验与递补记录').click()

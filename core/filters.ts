@@ -36,6 +36,8 @@ export const defaults: Filters = {
   exclude: [],
 }
 export type Comment = Entry & {
+  name?: string
+  avatar?: string
   text?: string
   level?: number
   vip?: boolean
@@ -43,6 +45,47 @@ export type Comment = Entry & {
   liked?: boolean
   reposted?: boolean
   following?: boolean
+}
+
+// Optional display data is never passed to the draw, verifier or history log.
+export type Profile = Pick<
+  Comment,
+  'id' | 'uid' | 'name' | 'avatar' | 'level' | 'text'
+>
+export const profileLifetime = 30 * 86400
+export const pageSize = 50
+export const maxFreezeBytes = 48 * 1024 * 1024
+
+export function avatarURL(input: unknown) {
+  if (typeof input !== 'string' || input.length > 512) return
+  const url = input.replace(/^(?:http:)?\/\//, 'https://')
+  if (
+    /^https:\/\/i\d+\.hdslb\.com\/bfs\/(?:face|garb\/item)\/[\w./@-]+$/i.test(
+      url,
+    ) &&
+    !url.includes('..')
+  )
+    return url
+}
+
+export function profileOf(row: Profile, reactions = false): Profile {
+  const profile: Profile = { id: row.id, uid: row.uid }
+  const avatar = avatarURL(row.avatar)
+  if (avatar) profile.avatar = avatar
+  if (
+    typeof row.name === 'string' &&
+    row.name.trim() &&
+    row.name.length <= 80 &&
+    !/[\p{Cc}\p{Cf}@]/u.test(row.name)
+  )
+    profile.name = row.name.trim()
+  if (!reactions) {
+    if (Number.isInteger(row.level) && row.level! >= 0 && row.level! <= 6)
+      profile.level = row.level
+    if (typeof row.text === 'string' && row.text.length <= 10000 && row.text)
+      profile.text = row.text
+  }
+  return profile
 }
 
 export const reactionsOnly = (f?: Filters) => f?.scope === 'none'

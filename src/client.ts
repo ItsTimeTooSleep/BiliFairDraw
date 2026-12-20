@@ -24,6 +24,7 @@ export async function request<T>(
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(20000),
   })
+  if (res.status === 413 && path.endsWith('/freeze')) throw Error('profileSize')
   const creating = path === 'events' && !!body
   if (res.status === 400) {
     const code = (await res.json().catch(() => null))?.error

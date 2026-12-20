@@ -6,7 +6,7 @@ export async function onRequest({ request, env }: Context) {
     (request.method === 'GET' &&
       /^\/api\/(?:log|events(?:\/[0-9a-f]{64})?)$/.test(url.pathname)) ||
     (request.method === 'POST' &&
-      /^\/api\/events(?:\/[0-9a-f]{64}\/(?:freeze|amend|checks))?$/.test(url.pathname))
+      /^\/api\/events(?:\/[0-9a-f]{64}\/(?:freeze|amend|checks|profiles))?$/.test(url.pathname))
   if (!allowed) return Response.json({ error: 'missing' }, { status: 404 })
   const unavailable = () =>
     Response.json(

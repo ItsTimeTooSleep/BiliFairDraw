@@ -1,5 +1,6 @@
 /// <reference types="chrome" />
 import { capture, captureError, reviewFollowers } from './capture.ts'
+import { profilesFor } from '../core/profiles.ts'
 import { selectComments } from '../core/filters.ts'
 import { register, verify, type FollowCheck } from '../core/protocol.ts'
 
@@ -79,8 +80,19 @@ chrome.runtime.onConnect.addListener((port) => {
         event.rules.cutoff,
       )
       const entries = selectComments(rows, event.rules)
-      for (let offset = 0; offset < entries.length; offset += 1000)
-        send({ chunk: entries.slice(offset, offset + 1000) })
+      const profiles = new Map(
+        (request.profiles
+          ? profilesFor(entries, rows, event.rules.filters?.scope === 'none')
+          : []
+        ).map((row) => [row.id, row]),
+      )
+      for (let offset = 0; offset < entries.length; offset += 250) {
+        const chunk = entries.slice(offset, offset + 250)
+        send({
+          chunk,
+          profiles: chunk.flatMap((entry) => profiles.get(entry.id) ?? []),
+        })
+      }
       send({ done: true, count: rows.length, total: entries.length })
     } catch (e) {
       send({ error: captureError(e) })

@@ -843,39 +843,6 @@ summary {
   cursor: pointer;
   color: var(--a);
 }
-.records {
-  max-height: 420px;
-  overflow: auto;
-}
-.records .row > * {
-  text-align: left;
-  flex: 1;
-  min-width: 0;
-  font-size: 12px;
-}
-.winners {
-  display: grid;
-  gap: 8px;
-  max-height: 340px;
-  overflow: auto;
-}
-.winners div {
-  padding: 11px 15px;
-  background: var(--wash);
-  border-radius: 10px;
-  animation: appear 0.4s var(--delay) backwards;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.winners span {
-  display: inline-block;
-  color: var(--a);
-  margin-right: 12px;
-}
-.winners .reserve {
-  background: var(--minor);
-  font-weight: 400;
-}
 dialog {
   color: var(--ink);
   width: min(90%, 540px);

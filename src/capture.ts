@@ -247,6 +247,7 @@ export async function capture(
     progress,
   )
   const { video, info, api, pause } = session
+  const profiles = new Map<string, Pick<Comment, 'name' | 'avatar'>>()
   const likes = new Set<string>(),
     reposts = new Set<string>()
   if (needsReactions(filters)) {
@@ -266,6 +267,13 @@ export async function capture(
       for (const item of data.items) {
         const uid = String(item.mid)
         check(/^[1-9]\d{0,19}$/.test(uid), 'records')
+        if (reactionsOnly(filters)) {
+          const prior = profiles.get(uid)
+          profiles.set(uid, {
+            name: item.name || prior?.name,
+            avatar: item.face || prior?.avatar,
+          })
+        }
         if (item.action === '赞了') likes.add(uid)
         if (item.action === '转发了') reposts.add(uid)
       }
@@ -292,6 +300,7 @@ export async function capture(
     ? [...(filters?.like ? likes : reposts)].map((uid) => ({
         uid,
         id: uid,
+        ...profiles.get(uid),
         time: cutoff!,
       }))
     : await comments(
@@ -505,6 +514,8 @@ function fromReply(row: any, reply: boolean): Comment {
     id,
     uid: String(row.mid_str ?? row.mid ?? row.member?.mid),
     time: row.ctime,
+    name: row.member?.uname,
+    avatar: row.member?.avatar,
     text: row.content?.message,
     level,
     vip: vip === 0 || vip === 1 ? vip === 1 : undefined,

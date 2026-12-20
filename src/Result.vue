@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
-import { reactionsOnly } from '../core/filters'
+import { ref, computed, shallowRef, watch } from 'vue'
+import Participant from './Participant.vue'
+import { drawURL } from '../core/notices.ts'
+import { loadProfiles } from './profiles'
+import { reactionsOnly, type Profile } from '../core/filters.ts'
 import RuleSummary from './RuleSummary.vue'
 import { timingLabel } from './drawTiming'
 import PrizeSummary from './PrizeSummary.vue'
@@ -10,14 +13,20 @@ import Compare from './Compare.vue'
 import {
   CheckCircle2,
   Download,
-  TriangleAlert,
   Trophy,
   Search,
   ClipboardCopy,
+  AtSign,
+  Megaphone,
 } from 'lucide-vue-next'
-import { passedFollow, prizeGroups, type Event } from '../core/protocol.ts'
+import {
+  passedFollow,
+  prizeGroups,
+  winningEntries,
+  type Event,
+} from '../core/protocol.ts'
 import { t, time, copy } from './ui'
-import { exportFile } from './client'
+import { exportFile, origin } from './client'
 const props = defineProps<{
   event: Event
   pinned?: boolean
@@ -51,6 +60,70 @@ const awards = computed(() => {
   )
 })
 const award = (i: number) => awards.value[i] ?? ''
+const profiles = shallowRef(new Map<string, Profile>())
+const missingProfiles = ref(false)
+const loadingProfiles = ref(false)
+const retry = ref(0)
+const tickets = computed(() =>
+  review.value?.next ? [] : winningEntries(props.event),
+)
+const winners = computed(() => tickets.value.slice(0, props.event.rules.count))
+const reserves = computed(() => tickets.value.slice(props.event.rules.count))
+const evidence = ref(false)
+const showReserves = ref(false)
+watch(
+  [tickets, retry],
+  async ([rows], _, cleanup) => {
+    let stale = false
+    cleanup(() => {
+      stale = true
+    })
+    profiles.value = new Map()
+    missingProfiles.value = false
+    loadingProfiles.value = !!(props.detail && rows.length)
+    if (!loadingProfiles.value) return
+    try {
+      const data = await loadProfiles(props.event.id, rows)
+      if (!stale) profiles.value = data
+    } catch {
+      if (!stale) missingProfiles.value = true
+    } finally {
+      if (!stale) loadingProfiles.value = false
+    }
+  },
+  { immediate: true },
+)
+const mentions = computed(() => {
+  const names = new Map<string, string>()
+  for (const row of winners.value) {
+    const name = profiles.value.get(row.id)?.name
+    if (!name) return ''
+    names.set(row.uid, '@' + name)
+  }
+  return [...names.values()].join(' ')
+})
+function announcement() {
+  const lines = [t('开奖啦！', 'Results for ') + props.event.rules.title]
+  let i = 0
+  for (const [index, p] of prizeGroups(props.event.rules).entries()) {
+    const people = winners.value.slice(i, i + p.count).map((row) => {
+      const name = profiles.value.get(row.id)?.name
+      return name ? '@' + name : 'UID ' + row.uid
+    })
+    i += p.count
+    if (people.length)
+      lines.push(prizeTitle(p, index) + t('：', ': ') + people.join(' '))
+  }
+  return [
+    ...lines,
+    t(
+      '恭喜以上中奖者，请联系我领取奖品。',
+      'Congratulations! Please contact me to claim your prize.',
+    ),
+    t('开奖结果与核验 ', 'Results and verification ') +
+      drawURL(props.event, origin),
+  ].join('\n')
+}
 const status = computed(() => {
   const uid = q.value.trim()
   const { result, rules, snapshot } = props.event
@@ -99,8 +172,22 @@ const status = computed(() => {
 </script>
 <template>
   <div class="result" v-if="event.result && event.snapshot">
-    <div class="success">
-      <CheckCircle2 />{{
+    <div class="line heading">
+      <h2 v-if="!review?.next"><Trophy />{{ t('中奖名单', 'Winners') }}</h2>
+      <button
+        class="verified"
+        :aria-expanded="evidence"
+        @click="evidence = !evidence"
+      >
+        <CheckCircle2 :size="16" />{{
+          review?.next
+            ? t('排名已验证', 'Ranking verified')
+            : t('已验证', 'Verified')
+        }}
+      </button>
+    </div>
+    <div v-if="evidence" class="muted verification">
+      {{
         review
           ? t(
               '已复算随机排名和递补顺序',
@@ -110,25 +197,21 @@ const status = computed(() => {
               '本机已验证签名、名单哈希和中奖排名',
               'Signature, list hash and ranking verified on this device',
             )
-      }}
-    </div>
-    <p class="muted">
+      }}<br />
       {{ t('FreeTSA 时间戳已验证', 'FreeTSA timestamp verified') }} ·
       {{ time(event.snapshot.at) }}
-    </p>
-    <div class="muted">
-      <TriangleAlert />{{
-        pinned
-          ? t(
-              '与导入的早期快照相符。仍需独立核实发布时间、唯一性和名单完整性。',
-              'Matches your snapshot. Check publication time, uniqueness and coverage separately.',
-            )
-          : t(
-              '尚未核实公开时间、提交唯一性和名单完整性。',
-              'Publication time, uniqueness and coverage remain unverified.',
-            )
-      }}
+      <div v-if="detail">
+        {{
+          t(
+            '昵称、头像、等级和评论由主办方提供，不参与结果验证。',
+            'Names, avatars, levels and comments are supplied by the host and are outside the proof.',
+          )
+        }}
+      </div>
     </div>
+    <p class="muted" v-if="pinned">
+      {{ t('与导入的早期快照相符。', 'Matches your earlier snapshot.') }}
+    </p>
     <template v-if="!detail">
       <p class="muted">{{ timingLabel(event.rules) }}</p>
       <PrizeSummary :rules="event.rules" />
@@ -136,7 +219,68 @@ const status = computed(() => {
       <RuleSummary :rules="event.rules" />
     </template>
     <slot name="notice" />
-    <section v-if="review" class="review">
+    <template v-if="!review?.next">
+      <div class="line batch" v-if="winners.length">
+        <button v-if="mentions" class="text" @click="copy(mentions + ' ')">
+          <AtSign />{{ t('复制全部 @', 'Copy mentions') }}
+        </button>
+        <button
+          v-if="detail"
+          :disabled="loadingProfiles"
+          class="text"
+          @click="copy(announcement())"
+        >
+          <Megaphone />{{ t('复制开奖公告', 'Copy announcement') }}
+        </button>
+        <button
+          class="text"
+          @click="copy(winners.map((row) => row.uid).join('\n'))"
+        >
+          <ClipboardCopy />{{ t('复制全部 UID', 'Copy UIDs') }}
+        </button>
+      </div>
+      <p v-if="missingProfiles" class="muted">
+        {{ t('暂时无法加载中奖者资料。', 'Winner profiles unavailable.') }}
+        <button class="text" @click="retry++">{{ t('重试', 'Retry') }}</button>
+      </p>
+      <p v-if="!winners.length">
+        {{ t('无人符合关注条件。', 'No candidates passed the follow check.') }}
+      </p>
+      <div class="winners">
+        <Participant
+          v-for="(entry, i) in winners"
+          :key="entry.id"
+          :entry="entry"
+          :profile="profiles.get(entry.id)"
+          :source="event.rules.source"
+          :comments="!reactionsOnly(event.rules.filters)"
+          :award="'#' + (i + 1) + award(i)"
+          :style="{ '--delay': Math.min(i, 8) * 45 + 'ms' }"
+        />
+      </div>
+      <details
+        v-if="reserves.length"
+        class="reserves"
+        @toggle="showReserves = ($event.target as HTMLDetailsElement).open"
+      >
+        <summary>
+          {{ t('候补名单', 'Reserves') }} · {{ reserves.length }}
+        </summary>
+        <div class="winners" v-if="showReserves">
+          <Participant
+            v-for="(entry, i) in reserves"
+            :key="entry.id"
+            reserve
+            :entry="entry"
+            :profile="profiles.get(entry.id)"
+            :source="event.rules.source"
+            :comments="!reactionsOnly(event.rules.filters)"
+            :award="t('候补 ', 'Reserve ') + (i + 1)"
+          />
+        </div>
+      </details>
+    </template>
+    <section v-if="review" class="review" :class="{ finished: !review.next }">
       <h3>
         {{
           review.next
@@ -170,18 +314,18 @@ const status = computed(() => {
           )
         }}
       </small>
-      <p class="muted">
-        {{
-          t(
-            '核验结论由主办方报告。公开证明可复算递补顺序，无法独立验证关注关系或关注时间。',
-            'The host reports the checks. The proof verifies substitutions but cannot establish whether or when someone followed.',
-          )
-        }}
-      </p>
       <details v-if="history.length">
         <summary>
           {{ t('查看核验与递补记录', 'View checks and substitutions') }}
         </summary>
+        <p class="muted">
+          {{
+            t(
+              '核验结论由主办方报告。公开证明可复算递补顺序，无法独立验证关注关系或关注时间。',
+              'The host reports the checks. The proof verifies substitutions but cannot establish whether or when someone followed.',
+            )
+          }}
+        </p>
         <div
           v-for="row in history.slice(0, shown)"
           :key="row.rank"
@@ -205,38 +349,6 @@ const status = computed(() => {
         </button>
       </details>
     </section>
-    <template v-if="!review?.next">
-      <div class="line spread">
-        <h2><Trophy />{{ t('中奖名单', 'Winners') }}</h2>
-        <button
-          class="text"
-          v-if="event.result.ranking.length"
-          @click="
-            copy(event.result.ranking.slice(0, event.rules.count).join('\n'))
-          "
-        >
-          <ClipboardCopy />{{ t('复制 UID', 'Copy UIDs') }}
-        </button>
-      </div>
-      <p v-if="!event.result.ranking.length">
-        {{ t('无人符合关注条件。', 'No candidates passed the follow check.') }}
-      </p>
-      <div class="winners">
-        <div
-          v-for="(uid, i) in event.result.ranking"
-          :key="i"
-          :style="{ '--delay': Math.min(i, 10) * 60 + 'ms' }"
-          :class="{ reserve: i >= event.rules.count }"
-        >
-          <span>{{
-            i < event.rules.count
-              ? '#' + (i + 1)
-              : t('候补 ', 'Reserve ') + (i - event.rules.count + 1)
-          }}</span>
-          UID {{ uid }}{{ award(i) }}
-        </div>
-      </div>
-    </template>
     <div class="input">
       <Search /><input
         :placeholder="
@@ -270,11 +382,54 @@ const status = computed(() => {
       }}</code>
     </details>
     <button class="secondary" @click="exportFile('BFD-' + event.id, event)">
-      <Download />{{ t('导出证明', 'Export proof') }}
+      <Download />{{
+        review?.next
+          ? t('导出当前证明', 'Export current proof')
+          : t('导出开奖证明', 'Export draw proof')
+      }}
     </button>
   </div>
 </template>
 <style scoped>
+.result .heading {
+  margin-top: 0;
+  gap: 12px;
+}
+.verified {
+  color: var(--ok);
+  font-size: 13px;
+  font-weight: 650;
+  gap: 5px;
+  min-height: 32px;
+}
+.verified:hover {
+  color: var(--ok);
+  text-decoration: underline;
+}
+.verification {
+  border-left: 2px solid var(--ok);
+  padding-left: 12px;
+}
+.batch {
+  gap: 2px 20px;
+}
+.batch .text {
+  min-height: 34px;
+}
+.winners {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  max-height: min(70vh, 690px);
+  overflow: auto;
+  padding: 4px;
+}
+.reserves summary {
+  font-weight: 600;
+  font-size: 14px;
+  padding: 8px 0;
+}
+
 .review {
   background: var(--wash);
   padding: 16px;
@@ -282,6 +437,24 @@ const status = computed(() => {
   margin: 18px 0;
   font-size: 14px;
   overflow-wrap: anywhere;
+}
+.review.finished {
+  color: var(--muted);
+  font-size: 13px;
+  padding: 12px 0;
+  border-block: 1px solid var(--border);
+  background: none;
+  border-radius: 0;
+}
+.finished h3,
+.finished p[role='status'] {
+  display: inline;
+  font-size: inherit;
+  margin: 0 10px 0 0;
+  line-height: 1.9;
+}
+.finished summary {
+  padding-top: 6px;
 }
 .review p {
   margin: 8px 0;

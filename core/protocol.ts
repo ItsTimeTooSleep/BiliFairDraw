@@ -479,27 +479,62 @@ export function recordFollow(e: Event, item: FollowCheck): Event {
   const state = reviewResult(e.rules, e.round, r.order, [...r.checks, item])
   return { ...e, result: { beacon: e.result.beacon, ...state } }
 }
-export async function resolveDraw(e: Event, beacon: Beacon): Promise<Event> {
-  const event = await validate(e),
-    s = event.snapshot
-  check(s, 'missing')
-  await authenticate(beacon, event.round)
+// Preserve the individual ticket for display, even when one UID wins twice.
+function orderedEntries(
+  event: Event,
+  beacon: Beacon,
+  entries = event.snapshot!.entries,
+) {
+  const s = event.snapshot!
   const seed = hash([event.version, event.rulesHash, s.hash, beacon.randomness])
-  const order = s.entries
-    .map(({ uid, id }) => ({
-      uid,
-      id,
+  return entries
+    .map((entry) => ({
+      entry,
       score: hash(
-        event.rules.filters?.keep === 'all' ? [seed, uid, id] : [seed, uid],
+        event.rules.filters?.keep === 'all'
+          ? [seed, entry.uid, entry.id]
+          : [seed, entry.uid],
       ),
     }))
     .sort(
       (a, b) =>
         compare(a.score, b.score) ||
-        compare(a.uid, b.uid) ||
-        compare(a.id, b.id),
+        compare(a.entry.uid, b.entry.uid) ||
+        compare(a.entry.id, b.entry.id),
     )
-    .map((x) => x.uid)
+    .map((x) => x.entry)
+}
+
+// For a verified result, assign successive wins to each UID's highest-ranked entries.
+export function winningEntries(event: Event): Entry[] {
+  const { ranking, beacon } = event.result!
+  const positions = new Map<string, number[]>()
+  ranking.forEach((uid, i) => {
+    if (!positions.has(uid)) positions.set(uid, [])
+    positions.get(uid)!.push(i)
+  })
+  const entries =
+    event.rules.filters?.keep === 'all'
+      ? orderedEntries(
+          event,
+          beacon,
+          event.snapshot!.entries.filter((row) => positions.has(row.uid)),
+        )
+      : event.snapshot!.entries
+  const winners: Entry[] = []
+  for (const entry of entries) {
+    const index = positions.get(entry.uid)?.shift()
+    if (index !== undefined) winners[index] = entry
+  }
+  return winners
+}
+
+export async function resolveDraw(e: Event, beacon: Beacon): Promise<Event> {
+  const event = await validate(e),
+    s = event.snapshot
+  check(s, 'missing')
+  await authenticate(beacon, event.round)
+  const order = orderedEntries(event, beacon).map((x) => x.uid)
   return {
     ...event,
     result: {

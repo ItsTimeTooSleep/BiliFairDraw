@@ -5,7 +5,6 @@ import {
   Download,
   LockKeyhole,
   Upload,
-  Search,
   Clock3,
   Gift,
   ExternalLink,
@@ -43,7 +42,13 @@ import {
 } from '../core/protocol.ts'
 import { collect, connected } from './bridge'
 import { captureError } from './capture'
-import { selectComments, requirements, reactionsOnly } from '../core/filters.ts'
+import {
+  selectComments,
+  requirements,
+  reactionsOnly,
+  maxFreezeBytes,
+  type Profile,
+} from '../core/filters.ts'
 import Art from './Art.vue'
 import PaperDialog from './PaperDialog.vue'
 import InfoTip from './InfoTip.vue'
@@ -53,6 +58,8 @@ import { prizeSummary } from './prizes'
 import ChangeHistory from './ChangeHistory.vue'
 import AmendDraw from './AmendDraw.vue'
 import ExtensionHelp from './ExtensionHelp.vue'
+import Participants from './Participants.vue'
+import { profilesFor } from '../core/profiles.ts'
 import Result from './Result.vue'
 import Compare from './Compare.vue'
 import { modeLabel, timingLabel, waitLabel } from './drawTiming'
@@ -84,9 +91,9 @@ const installer = ref<InstanceType<typeof ExtensionHelp>>()
 const e = shallowRef<Draw>(),
   failure = ref(''),
   invalid = ref(false),
-  current = ref(now()),
-  q = ref(''),
-  limit = ref(30)
+  current = ref(now())
+const display = shallowRef<Profile[]>([])
+const publishProfiles = ref(false)
 const controller = shallowRef<AbortController>(),
   progress = ref(0)
 const key = localStorage.getItem('owner.' + id)
@@ -100,9 +107,6 @@ const staged = ref(0),
   rawCount = ref(0),
   consent = ref(false)
 const list = computed(() => e.value?.snapshot?.entries || draft.value)
-const matches = computed(() =>
-  list.value.filter((row) => row.uid.includes(q.value.trim())),
-)
 const open = computed(
   () => e.value && !e.value.snapshot && current.value > e.value.rules.cutoff,
 )
@@ -292,13 +296,19 @@ onUnmounted(() => {
 })
 function clear() {
   staged.value = 0
-  q.value = ''
-  limit.value = 30
+  display.value = []
+  publishProfiles.value = false
   draft.value = []
   rawCount.value = 0
   consent.value = false
 }
-function stage(rows: Entry[], count: number, started: number) {
+function stage(
+  rows: Entry[],
+  count: number,
+  started: number,
+  profiles: Profile[],
+) {
+  display.value = profiles
   staged.value = started
   draft.value = rows
   rawCount.value = count
@@ -316,7 +326,13 @@ async function file(ev: Event) {
     check(f.size < 10500000)
     const started = now(),
       rows = parseRecords(await f.text())
-    stage(selectComments(rows, e.value!.rules), rows.length, started)
+    const entries = selectComments(rows, e.value!.rules)
+    stage(
+      entries,
+      rows.length,
+      started,
+      profilesFor(entries, rows, noComments.value),
+    )
   } catch (err) {
     toast(error((err as Error).message === 'metadata' ? err : Error('records')))
   }
@@ -330,12 +346,14 @@ async function grab() {
   controller.value = c
   progress.value = 0
   try {
-    const { count, entries } = await collect(
+    const { count, entries, profiles } = await collect(
       e.value,
       c.signal,
       (n) => (progress.value = n),
+      undefined,
+      true,
     )
-    if (!c.signal.aborted) stage(entries, count, started)
+    if (!c.signal.aborted) stage(entries, count, started, profiles)
   } catch (err) {
     if (!c.signal.aborted) toast(error(Error(captureError(err))))
   } finally {
@@ -419,11 +437,17 @@ function submit() {
   run(async () => {
     const list = draft.value
     check(list.length >= e.value!.rules.count + e.value!.rules.reserves, 'few')
-    const result = await request<Draw>(
-      'events/' + id + '/freeze',
-      { entries: list, rulesHash: e.value!.rulesHash },
-      owner!,
+    const body = {
+      entries: list,
+      rulesHash: e.value!.rulesHash,
+      ...(publishProfiles.value ? { profiles: display.value } : {}),
+    }
+    if (
+      publishProfiles.value &&
+      new Blob([JSON.stringify(body)]).size > maxFreezeBytes
     )
+      throw Error('profileSize')
+    const result = await request<Draw>('events/' + id + '/freeze', body, owner!)
     await validate(result)
     check(
       !result.result &&
@@ -809,6 +833,12 @@ function compute() {
                       'CSV header uid,id,time with Unix seconds.',
                     )
               }}</small>
+              <small>{{
+                t(
+                  'JSON 可选填 name、avatar、level 和 text，确认时可选择是否公开。',
+                  'JSON may include name, avatar, level and text. Choose whether to publish them at confirmation.',
+                )
+              }}</small>
               <small v-if="noComments">{{
                 t(
                   '纯互动名单的 id 填 UID，time 统一填截止秒，参考格式示例。',
@@ -865,49 +895,12 @@ function compute() {
                 : t('人', 'people')
             }}
           </h2>
-          <template v-if="list.length">
-            <div class="line list-tools">
-              <div class="input">
-                <Search /><input
-                  v-model="q"
-                  :aria-label="t('搜索 UID', 'Search UID')"
-                  :placeholder="t('搜索 UID', 'Search UID')"
-                />
-              </div>
-              <button
-                v-if="!e.snapshot"
-                class="text"
-                @click="exportFile('entries', draft)"
-              >
-                <Download />{{ t('导出预览名单', 'Export preview') }}
-              </button>
-            </div>
-            <div class="records">
-              <div class="row">
-                <b>UID</b
-                ><b v-if="!noComments">{{ t('评论 ID', 'Comment ID') }}</b
-                ><b v-if="!noComments">{{ t('发布时间', 'Posted') }}</b>
-              </div>
-              <div
-                class="row"
-                v-for="item in matches.slice(0, limit)"
-                :key="item.id"
-              >
-                <span>{{ item.uid }}</span><span v-if="!noComments">{{
-                  item.id
-                }}</span
-                ><span v-if="!noComments">{{ time(item.time) }}</span>
-              </div>
-            </div>
-            <p v-if="!matches.length">{{ t('没有匹配记录', 'No matches') }}</p>
-            <button
-              class="text"
-              v-if="matches.length > limit"
-              @click="limit += 100"
-            >
-              {{ t('显示更多', 'More') }}
-            </button>
-          </template>
+          <Participants
+            v-if="list.length"
+            :event="e"
+            :entries="list"
+            :preview="display"
+          />
           <div class="confirm" v-if="owner && canSubmit">
             <p class="muted">
               {{
@@ -922,6 +915,32 @@ function compute() {
                     )
               }}
             </p>
+            <label v-if="display.length" class="check profile-consent">
+              <input
+                type="checkbox"
+                v-model="publishProfiles"
+                :disabled="busy"
+                @change="consent = false"
+              />
+              <span
+                >{{
+                  noComments
+                    ? t(
+                        '公开入选用户的昵称和头像，保留 30 天。',
+                        'Show participants’ names and avatars for 30 days.',
+                      )
+                    : t(
+                        '公开入选用户的昵称、头像、等级和评论原文，保留 30 天。',
+                        'Show names, avatars, levels and original comments for 30 days.',
+                      )
+                }}<small>{{
+                  t(
+                    '从名单确认时起计算。这些资料不写入开奖证明。',
+                    'Starting at confirmation. These details are excluded from the proof.',
+                  )
+                }}</small></span
+              >
+            </label>
             <label class="check"
               ><input
                 type="checkbox"
@@ -931,8 +950,8 @@ function compute() {
               /><span
                 >{{
                   t(
-                    '已核对名单与漏人情况，确认永久公开并冻结，提交后无法撤回。',
-                    'I checked for omissions and agree to publish this list permanently. This cannot be undone.',
+                    '已核对名单，同意永久公开 UID、记录 ID 和时间。确认后无法修改。',
+                    'I checked the list and agree to publish UIDs, record IDs and times permanently. This cannot be undone.',
                   )
                 }}<em>*</em></span
               ></label
@@ -1035,6 +1054,7 @@ function compute() {
         </details>
         <button
           class="secondary"
+          v-if="!e.result"
           @click="exportFile('BFD-' + id + '-snapshot', structure(e))"
         >
           <Download />{{
@@ -1202,8 +1222,7 @@ function compute() {
 .collect-actions .primary {
   min-width: 175px;
 }
-.collect-actions .text,
-.list-tools .text {
+.collect-actions .text {
   min-height: 44px;
 }
 .importer h2 {
@@ -1318,13 +1337,11 @@ time {
 .evidence code:last-child {
   padding-bottom: 14px;
 }
-.list-tools {
-  margin: 17px 0 4px;
+.profile-consent small {
+  display: block;
 }
-.list-tools .input {
-  flex: 1 1 160px;
-  min-width: 0;
-  margin: 0;
+.profile-consent {
+  margin-bottom: 12px;
 }
 @media (min-width: 861px) {
   .layout {
@@ -1362,33 +1379,6 @@ time {
   }
   .collect-start:not(.populated) h2 {
     font-size: 19px;
-  }
-  .participants .row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 5px;
-  }
-  .participants .row:first-child {
-    display: none;
-  }
-  .participants .row span:first-child {
-    font-weight: 650;
-    font-size: 14px;
-  }
-  .participants .row span:first-child:before {
-    content: 'UID ';
-  }
-  .participants .row span:nth-child(2) {
-    grid-row: 2;
-    grid-column: 1/-1;
-    color: var(--muted);
-  }
-  .participants .row span:nth-child(2):before {
-    content: 'ID ';
-  }
-  .participants .row span:nth-child(3) {
-    color: var(--muted);
-    text-align: right;
   }
   .detail {
     padding-top: 12px;

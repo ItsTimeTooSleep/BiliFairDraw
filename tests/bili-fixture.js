@@ -59,6 +59,8 @@ globalThis.fetch = async (input) => {
       ctime: 1700000000 + n,
       content: { message: n === 0 || n === 20 || n === 1 ? '抽奖' : '普通' },
       member: {
+        uname: '观众' + n,
+        avatar: 'https://i0.hdslb.com/bfs/face/test.jpg',
         level_info: { current_level: n === 1 ? 2 : 5 },
         vip: { vipStatus: 1 },
       },
