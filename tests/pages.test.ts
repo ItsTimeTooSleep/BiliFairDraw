@@ -13,18 +13,39 @@ test('Pages routes only application API paths to the configured origin', async (
         headers: {
           Authorization: 'Bearer test',
           'X-Invite': 'fixture',
+          'CF-Connecting-IP': '192.0.2.1',
+          'X-BFD-IP': 'fake',
+          'X-BFD-Key': 'fake',
+          'X-Turnstile': 'once',
           Cookie: 'private',
           'Content-Type': 'application/json',
         },
         body: method === 'POST' ? '{}' : null,
       }),
-      env: { BFD_API_ORIGIN: upstream },
+      env: {
+        BFD_API_ORIGIN: upstream,
+        BFD_ORIGIN: origin,
+        BFD_EDGE_KEY: 'a'.repeat(32),
+        CF_ACCESS_CLIENT_ID: 'id',
+        CF_ACCESS_CLIENT_SECRET: 'access',
+        TURNSTILE_SECRET: 'secret',
+      },
     })
-  const mock = t.mock.method(globalThis, 'fetch', async () =>
-    Response.json(
-      { ok: true },
-      { status: 201, headers: { 'Set-Cookie': 'private' } },
-    ),
+  let action = 'create'
+  const mock = t.mock.method(
+    globalThis,
+    'fetch',
+    async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).includes('siteverify')
+        ? Response.json({
+            success: true,
+            hostname: 'draw.example',
+            action: action,
+          })
+        : Response.json(
+            { ok: true },
+            { status: 201, headers: { 'Set-Cookie': 'private' } },
+          ),
   )
   for (const path of [
     '/api/admin',
@@ -64,6 +85,7 @@ test('Pages routes only application API paths to the configured origin', async (
       (action) => '/api/events/' + id + '/' + action,
     ),
   ]) {
+    action = path.endsWith('/collect') ? 'collect' : 'create'
     const r = await call(path, 'POST')
     assert.equal(r.status, 201)
     const [target, init] = mock.mock.calls.at(-1)!.arguments
@@ -74,6 +96,121 @@ test('Pages routes only application API paths to the configured origin', async (
     assert.equal(headers.get('Authorization'), 'Bearer test')
     assert.equal(headers.get('X-Invite'), 'fixture')
     assert.equal(headers.has('Cookie'), false)
+    assert.equal(headers.get('X-BFD-IP'), '192.0.2.1')
+    assert.equal(headers.get('X-BFD-Key'), 'a'.repeat(32))
+    assert.equal(headers.has('X-Turnstile'), false)
     assert.equal(await new Response(init!.body).text(), '{}')
   }
+  const before = mock.mock.callCount()
+  assert.equal((await call('/api/events', 'POST')).status, 403)
+  assert.equal(mock.mock.callCount(), before + 1)
+  assert.equal((await call('/api/events?before=0')).status, 400)
+  assert.equal((await call('/api/events?before=9')).status, 201)
+  assert.equal((await call('/api/events/' + id + '/status')).status, 201)
+  assert.equal(
+    (await call('/api/events/' + id + '/publication', 'POST')).status,
+    201,
+  )
+})
+
+test('Turnstile fails closed without any origin requests on invalid inputs', async (t) => {
+  const env = {
+    BFD_API_ORIGIN: 'https://origin.test',
+    BFD_ORIGIN: 'https://draw.test',
+    BFD_EDGE_KEY: 'a'.repeat(32),
+    CF_ACCESS_CLIENT_ID: 'id',
+    CF_ACCESS_CLIENT_SECRET: 'token',
+    TURNSTILE_SECRET: 'secret',
+  }
+  const call = (token: string, config: typeof env = env) =>
+    onRequest({
+      env: config,
+      request: new Request('https://draw.test/api/events', {
+        method: 'POST',
+        headers: { 'CF-Connecting-IP': '192.0.2.3', 'X-Turnstile': token },
+        body: '{}',
+      }),
+    })
+  const mock = t.mock.method(
+    globalThis,
+    'fetch',
+    async (url: RequestInfo | URL) => {
+      assert.equal(
+        String(url),
+        'https://challenges.cloudflare.com/turnstile/v0/siteverify',
+      )
+      return Response.json({
+        success: true,
+        hostname: 'untrusted.test',
+        action: 'create',
+      })
+    },
+  )
+  assert.equal((await call('')).status, 403)
+  assert.equal((await call('x', { ...env, BFD_EDGE_KEY: '' })).status, 502)
+  assert.equal((await call('x', { ...env, TURNSTILE_SECRET: '' })).status, 502)
+  assert.equal(mock.mock.callCount(), 0)
+  assert.equal((await call('x')).status, 403)
+  assert.equal(mock.mock.callCount(), 1)
+})
+
+test('only public reads use edge cache and completed proofs get long TTL', async (t) => {
+  const env = {
+    BFD_API_ORIGIN: 'https://origin.test',
+    BFD_ORIGIN: 'https://draw.test',
+    BFD_EDGE_KEY: 'a'.repeat(32),
+    CF_ACCESS_CLIENT_ID: 'id',
+    CF_ACCESS_CLIENT_SECRET: 'token',
+    TURNSTILE_SECRET: 'secret',
+  }
+  const cache = new Map<string, Response>()
+  const tasks: Promise<unknown>[] = []
+  Object.defineProperty(globalThis, 'caches', {
+    configurable: true,
+    value: {
+      default: {
+        match: (key: string) => cache.get(key)?.clone(),
+        put: async (key: string, res: Response) => {
+          cache.set(key, res)
+        },
+      },
+    },
+  })
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'caches')
+  })
+  const path = 'https://draw.test/api/events/' + 'a'.repeat(64)
+  const call = (suffix: string, method = 'GET') =>
+    onRequest({
+      env,
+      request: new Request(path + suffix, {
+        method,
+        headers: { 'CF-Connecting-IP': '192.0.2.3' },
+      }),
+      waitUntil: (p) => tasks.push(p),
+    })
+  const mock = t.mock.method(
+    globalThis,
+    'fetch',
+    async (url: RequestInfo | URL) =>
+      Response.json(
+        { ok: true },
+        { headers: String(url).endsWith('a') ? { 'X-BFD-Final': '1' } : {} },
+      ),
+  )
+  await call('/status')
+  await call('')
+  await call('/session', 'POST')
+  await Promise.all(tasks)
+  assert.equal(cache.size, 2)
+  assert.equal(
+    cache.get(path + '/status')?.headers.get('Cache-Control'),
+    'public, max-age=3',
+  )
+  assert.equal(
+    cache.get(path)?.headers.get('Cache-Control'),
+    'public, max-age=86400',
+  )
+  assert.equal((await call('')).headers.get('Cache-Control'), 'no-store')
+  assert.equal(mock.mock.callCount(), 3)
 })

@@ -63,7 +63,8 @@ import Participants from './Participants.vue'
 import { profilesFor } from '../core/profiles.ts'
 import Result from './Result.vue'
 import ServerCollection from './ServerCollection.vue'
-import type { CollectionReport } from '../core/collection'
+import AuthorNotice from './AuthorNotice.vue'
+import type { CollectionReport, Publication } from '../core/collection'
 import Compare from './Compare.vue'
 import { modeLabel, timingLabel, waitLabel } from './drawTiming'
 import Publications from './Publications.vue'
@@ -98,13 +99,21 @@ const e = shallowRef<Draw>(),
 const display = shallowRef<Profile[]>([])
 const publishProfiles = ref(false)
 const report = shallowRef<CollectionReport>()
+const authorship = ref<InstanceType<typeof AuthorNotice>>()
+const status = shallowRef<{
+  version: string
+  related: boolean
+  expired: boolean
+  publication?: Publication
+  report?: CollectionReport
+}>()
 const method = ref<'extension' | 'import'>('extension')
 // Only the current management view may reuse unpublished names for copying.
 const localNames = shallowRef<ReadonlyMap<string, string>>()
 const controller = shallowRef<AbortController>(),
   progress = ref(0)
 const key = localStorage.getItem('owner.' + id)
-const owner = manage ? key : null
+const owner = computed(() => (manage && !status.value?.expired ? key : null))
 const reviewing = ref(false)
 const reviewError = ref('')
 const pendingReview = computed(() => !!e.value?.result?.review?.next)
@@ -249,7 +258,7 @@ async function load() {
       acceptRules(event)
       if (event.snapshot && !saved)
         localStorage.setItem('pin.' + id, hash(base))
-      if (event.rules.collection || event.snapshot) void refreshReport()
+      void refreshReport()
       invalid.value = false
       failure.value = ''
     } catch {
@@ -264,10 +273,12 @@ async function load() {
 }
 async function refreshReport() {
   const current = e.value
-  const info = await request<CollectionReport>(
-    'events/' + id + '/collection',
+  const info = await request<NonNullable<typeof status.value>>(
+    'events/' + id + '/status',
   ).catch(() => undefined)
-  if (current === e.value && info?.method) report.value = info
+  if (current !== e.value || !info) return
+  status.value = info
+  if (info.report?.method) report.value = info.report
 }
 load()
 let lastRefresh = now()
@@ -285,7 +296,23 @@ const watch = setInterval(() => {
     !invalid.value
   ) {
     lastRefresh = current.value
-    load()
+    if (!e.value) void load()
+    else if (!document.hidden && !status.value?.expired)
+      void refreshReport().then(() => {
+        const draw = e.value
+        if (
+          draw &&
+          status.value &&
+          status.value.version !==
+            [
+              draw.rulesHash,
+              draw.round,
+              !!draw.result,
+              draw.result?.review?.checks.length ?? 0,
+            ].join('.')
+        )
+          void load()
+      })
   }
 }, 1000)
 window.addEventListener('resize', positionActions)
@@ -340,7 +367,7 @@ async function file(ev: Event) {
 }
 async function grab() {
   if (!connected.value) return installer.value?.show()
-  if (!e.value || !owner) return
+  if (!e.value || !owner.value) return
   clear()
   const c = new AbortController(),
     started = now()
@@ -370,7 +397,7 @@ async function reviewFollows() {
     return
   }
   if (!connected.value) return installer.value?.show()
-  if (!owner || !e.value || !pendingReview.value) return
+  if (!owner.value || !e.value || !pendingReview.value) return
   const c = new AbortController()
   controller.value = c
   reviewing.value = true
@@ -402,7 +429,7 @@ async function reviewFollows() {
             following,
             late,
           },
-          owner,
+          owner.value!,
         )
         check(
           item.uid === uid &&
@@ -440,6 +467,7 @@ async function reviewFollows() {
 function submit() {
   run(async () => {
     const list = draft.value
+    check(list.length <= 50000, 'entriesLimit')
     check(list.length >= e.value!.rules.count + e.value!.rules.reserves, 'few')
     const body = {
       entries: list,
@@ -452,7 +480,11 @@ function submit() {
       new Blob([JSON.stringify(body)]).size > maxFreezeBytes
     )
       throw Error('profileSize')
-    const result = await request<Draw>('events/' + id + '/freeze', body, owner!)
+    const result = await request<Draw>(
+      'events/' + id + '/freeze',
+      body,
+      owner.value!,
+    )
     await validate(result)
     check(
       !result.result &&
@@ -500,6 +532,7 @@ function compute() {
       <div class="line">
         <Publications
           ref="publications"
+          @shared="authorship?.schedule()"
           v-if="owner"
           :event="e"
           :current="current"
@@ -507,6 +540,14 @@ function compute() {
         <button v-else class="text" @click="copy(drawURL(e, origin))">
           <Link />{{ t('复制活动链接', 'Copy draw link') }}
         </button>
+        <AuthorNotice
+          v-if="owner"
+          ref="authorship"
+          :event="e"
+          :owner="owner"
+          :source="source"
+          :publication="status?.publication"
+        />
         <button
           v-if="!key"
           class="icon"
@@ -591,6 +632,7 @@ function compute() {
         :reviewing="pendingReview"
         :drawn="!!e.result"
         :frozen="!!e.snapshot"
+        :expired="status?.expired"
         :closing="closing"
       />
       <InfoTip
@@ -633,6 +675,21 @@ function compute() {
       >
         {{ e.rules.source }}<ExternalLink :size="15" aria-hidden="true" />
       </a>
+      <AuthorNotice
+        v-if="!owner"
+        :event="e"
+        :owner="null"
+        :source="source"
+        :publication="status?.publication"
+      />
+      <RouterLink
+        v-if="status?.related"
+        class="text"
+        :to="{ path: '/draws', query: { source: e.rules.source } }"
+        >{{
+          t('查看同一原帖的其他抽奖', 'Other draws for this post')
+        }}</RouterLink
+      >
     </div>
     <PaperDialog
       v-if="e.rules.extraPrizes || e.rules.changes"
@@ -648,6 +705,15 @@ function compute() {
       <button class="text" @click="prizes?.open()">
         {{ t('查看全部变更', 'View all updates') }}
       </button>
+    </div>
+
+    <div v-if="status?.expired && !e.snapshot" class="warning">
+      {{
+        t(
+          '活动已过期，未锁定名单。',
+          'This draw expired without a locked list.',
+        )
+      }}
     </div>
     <div class="origin-note" :class="{ server: e.rules.collection }">
       <b
@@ -816,7 +882,10 @@ function compute() {
             rel="noopener noreferrer"
             >{{ t('去 B 站参与', 'Enter on Bilibili') }}<ExternalLink
           /></a>
-          <p v-if="!e.snapshot && open && !delayed" class="muted">
+          <p
+            v-if="!status?.expired && !e.snapshot && open && !delayed"
+            class="muted"
+          >
             {{
               e.rules.collection
                 ? report?.state === 'failed'
@@ -1539,7 +1608,8 @@ time {
     font-size: 14px;
   }
   .crumb .line {
-    gap: 12px;
+    margin-left: auto;
+    gap: 8px;
   }
   .meta ol {
     display: grid;

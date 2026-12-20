@@ -5,6 +5,7 @@ const q = ref(''),
   onlyMine = ref(false)
 </script>
 <script setup lang="ts">
+import { useRoute } from 'vue-router'
 import { computed, onMounted } from 'vue'
 import {
   UserRoundCheck,
@@ -21,7 +22,19 @@ import { type Event, now, atRound } from '../core/protocol.ts'
 import { drawLocation, ownsDraw } from './drawLinks'
 import { prizeSummary } from './prizes'
 import DrawStatus from './DrawStatus.vue'
-type Summary = Event & { size?: number; done: boolean; reviewing?: boolean }
+const source = String(useRoute().query.source ?? '')
+if (source) {
+  q.value = ''
+  onlyMine.value = false
+}
+const next = ref<number>()
+type Summary = Event & {
+  cursor?: number
+  expired?: boolean
+  size?: number
+  done: boolean
+  reviewing?: boolean
+}
 const events = ref<Summary[]>([]),
   loading = ref(false),
   failed = ref(false)
@@ -34,11 +47,18 @@ const filtered = computed(() =>
         .includes(q.value.trim().toLowerCase()),
   ),
 )
-async function load() {
+async function load(more = false) {
   loading.value = true
   failed.value = false
   try {
-    events.value = await request('events')
+    const query = new URLSearchParams()
+    if (source) query.set('source', source)
+    if (more && next.value) query.set('before', String(next.value))
+    const page = await request<Summary[]>(
+      'events' + (query.size ? '?' + query : ''),
+    )
+    events.value = more ? [...events.value, ...page] : page
+    next.value = page.length === 50 ? page.at(-1)?.cursor : undefined
   } catch {
     failed.value = true
   } finally {
@@ -50,6 +70,12 @@ onMounted(load)
 </script>
 <template>
   <section class="panel body">
+    <div class="line" v-if="source">
+      {{ t('同一原帖', 'Same post') }} · {{ source }}
+      <RouterLink to="/draws" class="text">{{
+        t('全部活动', 'All draws')
+      }}</RouterLink>
+    </div>
     <div class="line spread filters-bar">
       <div class="input search">
         <Search /><input
@@ -70,7 +96,7 @@ onMounted(load)
         class="icon"
         :disabled="loading"
         :title="t('刷新', 'Refresh')"
-        @click="load"
+        @click="load()"
       >
         <RefreshCw />
       </button>
@@ -95,7 +121,7 @@ onMounted(load)
           : failed
             ? error(null)
             : t('暂无匹配的活动', 'No matching draws')
-      }}<button v-if="failed" class="text" @click="load">
+      }}<button v-if="failed" class="text" @click="load()">
         {{ t('重新加载', 'Retry') }}
       </button>
     </div>
@@ -129,8 +155,12 @@ onMounted(load)
         :current="now()"
         :reviewing="e.reviewing"
         :drawn="e.done"
+        :expired="e.expired"
         :frozen="!!e.size" /><ChevronRight
     /></RouterLink>
+    <button class="text" v-if="next" :disabled="loading" @click="load(true)">
+      {{ t('加载更早的活动', 'Load earlier draws') }}
+    </button>
   </section>
 </template>
 <style scoped>

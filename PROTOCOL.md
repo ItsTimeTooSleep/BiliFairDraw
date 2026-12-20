@@ -8,7 +8,7 @@
 - 服务器模式拒绝主办方调用 `freeze` 和 `checks`。主办方通过 `POST /api/events/{id}/collect` 提交且仅提交 `{rulesHash,authenticated,publish}`，后两项是是否使用当前登录和是否公开展示资料的布尔值。服务在截止秒之后且达到延期时间时，按届时公开规则读取、筛选、冻结，不接受客户端提供的记录或资料。缺页、数量不符或签发失败时不冻结。开奖后核验同样由服务读取并依排名记录，失败时可继续，不重排。
 - `GET /api/events/{id}/collection` 返回补充采集说明，包括服务器记录的采集次数、时间、原始记录数及是否登录。主办方提交时可在冻结请求附带 `method` 表示 `extension` 或 `import`，仅作自述。补充信息不参与时间戳和排名。公开名单不包含扫码账号和登录信息。
 
-- 每个来源只能登记一次。来源 S 取动态数字 ID 或 BV 号。活动 ID 为 `H(["BFD/2", S])`。规则 R 包含 source、title、prize、count、reserves、cutoff 和可选的 extraPrizes、filters、changes、timing。quicknet 的链哈希 Q、公钥和方案固定在 [协议实现](core/protocol.ts)。创世秒 G 为 1692803367，每轮间隔 3 秒。
+- 同一来源可登记多场。来源 S 取动态数字 ID 或 BV 号。新版网页为每次独立创建生成 16 个随机字节，存为规则中的 instance（32 位小写十六进制）。活动 ID 为 `H(["BFD/2", S, instance])`。重试使用同一 instance、主办凭据和规则，重复请求不会增加场次。旧活动省略 instance，继续使用 `H(["BFD/2", S])`。规则 R 包含 source、title、prize、count、reserves、cutoff 和可选的 extraPrizes、filters、changes、timing。quicknet 的链哈希 Q、公钥和方案固定在 [协议实现](core/protocol.ts)。创世秒 G 为 1692803367，每轮间隔 3 秒。
 - 可以提前登记、创建时截止或截止后登记。要求 0 < cutoff < 4102444800 且 G ≤ registered < 4102444800。登记时 round = 0 表示尚未确定轮次。规则摘要为 `H(["BFD/2", ID, Q, D, R])`。
 - 等待秒数 D 取自 `timing.seconds`。`timing` 仅含 `mode` 和 `seconds` 两个字段。模式为 `quick`（网页默认，预设 30 秒）或 `notice`（预设 600 秒），两者都可设为 15 至 86400 的整数秒。创建后模式与等待时长均不可更改。兼容原版 BFD/2，缺少 `timing` 表示 `notice`、600 秒，创建接口也将此组合存为原版格式。置顶公示始终自愿。
 - 创建接口接受 cutoff 为 "now"，在登记时将其替换为服务器记录的 registered 秒，后续存储、计算摘要及验算均使用整数。显式指定的截止秒原样保留。评论包含截止秒。登记时间由服务记录，外部时间戳不能证明规则在参与截止前已经公开。
@@ -79,6 +79,8 @@ keep 为 all 时每条有效评论计一次，按 UID 数值、时间、ID 数�
 
 分享链接为 `/draw/<id>#<rulesHash>`，包含活动和规则摘要。冻结后可置顶含链接、人数、名单哈希、轮次及预定时间的评论。验证器可以核对完整中英文文案，或单独比较对应的摘要。域名、作者与实际发布时间需要另行确认。公示不参与排名。
 
-`/api/log` 为公开追加式哈希链。第一项 prev 为 64 个零。每项 `head = H({seq,prev,id,kind,at,digest})`。普通活动冻结后直接进入 drawn。开奖后核验活动依次为 ranked、零个或多个 checked 和 drawn。仅中间的 checked 使用增量摘要 `H({id,rulesHash,round,index,check})`，其中 index 从 0 开始，check 是对应的核验记录。其余日志均使用当时完整文档的摘要，最后一条决定随 drawn 一起记录。观察者可从 `/api/events/{id}` 重建各阶段文档、保存日志前缀并与其他观察者交换相同序号的 head。
+站点可以附加一条原作者公示观察记录。只接受与原帖作者 UID 匹配且正文中包含本站完整活动链接和当前规则摘要的顶层评论、原帖正文、视频简介或指定动态。规则变更后撤下旧标记。该记录只说明服务曾读到对应链接，不参与开奖证明，也不能证明当前管理者的身份、公示持续可见或这是唯一一场抽奖。观众可经原文和同源活动列表继续核对。
+
+`/api/log` 为公开追加式哈希链。按 seq 升序每页至多 500 条，以 `?after=末条序号` 继续读取。活动目录按登记倒序，每页至多 50 场，以 `?before=末条cursor` 继续读取，`source` 可限定同源活动。第一项 prev 为 64 个零。每项 `head = H({seq,prev,id,kind,at,digest})`。普通活动冻结后直接进入 drawn。开奖后核验活动依次为 ranked、零个或多个 checked 和 drawn。仅中间的 checked 使用增量摘要 `H({id,rulesHash,round,index,check})`，其中 index 从 0 开始，check 是对应的核验记录。其余日志均使用当时完整文档的摘要，最后一条决定随 drawn 一起记录。观察者可从 `/api/events/{id}` 重建各阶段文档、保存日志前缀并与其他观察者交换相同序号的 head。
 
 服务没有部署见证共识。互不交流的观察者仍可能看到不同历史。如果所有文件均来自事后下载，就不能证明名单在随机数出现前已公开。

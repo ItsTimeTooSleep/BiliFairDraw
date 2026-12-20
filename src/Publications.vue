@@ -6,6 +6,7 @@ import { notices, shareText, drawURL } from '../core/notices.ts'
 import { atRound, type Event } from '../core/protocol.ts'
 import { t, en, copy } from './ui'
 import { origin } from './client'
+const emit = defineEmits<{ shared: [] }>()
 const { event, current } = defineProps<{ event: Event; current: number }>()
 const pin = computed(
   () => !!event.snapshot && !event.result && current < atRound(event.round),
@@ -31,7 +32,10 @@ function show() {
 }
 async function copyText(value: string) {
   failed.value = !(await copy(value))
-  if (!failed.value) dialog.value?.close()
+  if (!failed.value) {
+    dialog.value?.close()
+    if (!localOnly) emit('shared')
+  }
 }
 async function copyPin() {
   if (!pin.value) return
@@ -39,7 +43,7 @@ async function copyPin() {
   if (!(await copy(text.value))) {
     failed.value = true
     dialog.value?.open()
-  }
+  } else emit('shared')
 }
 defineExpose({ copyPin })
 </script>

@@ -1,3 +1,10 @@
+export type Publication = {
+  author: string
+  url: string
+  observed: number
+  rulesHash: string
+  kind: string
+}
 export type CollectionState =
   'scheduled' | 'running' | 'failed' | 'frozen' | 'reviewing' | 'complete'
 export type CollectionReport = {

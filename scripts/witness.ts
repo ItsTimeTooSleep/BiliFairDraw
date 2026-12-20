@@ -34,7 +34,16 @@ async function get(path: string) {
   if (!r.ok) throw Error('Unavailable')
   return r.json()
 }
-const rows: LogRow[] = await get('log')
+const rows: LogRow[] = []
+for (;;) {
+  const page: LogRow[] = await get(
+    rows.length ? 'log?after=' + rows.length : 'log',
+  )
+  if (!Array.isArray(page) || (page.length && page[0].seq !== rows.length + 1))
+    throw Error('Inconsistent log page')
+  rows.push(...page)
+  if (page.length !== 500) break
+}
 audit(old)
 audit(rows, old)
 for (const id of new Set(rows.map((r) => r.id))) {

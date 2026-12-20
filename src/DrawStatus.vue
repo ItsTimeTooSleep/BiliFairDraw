@@ -11,10 +11,13 @@ const props = defineProps<{
   frozen: boolean
   closing?: boolean
   compact?: boolean
+  expired?: boolean
 }>()
 
 const status = computed(() => {
   const { rules, current, compact } = props
+  if (props.expired && !props.frozen && !props.drawn)
+    return { key: 'expired', label: t('已过期', 'Expired') }
   if (props.reviewing)
     return {
       key: 'reviewing',

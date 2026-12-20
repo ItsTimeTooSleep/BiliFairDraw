@@ -75,9 +75,41 @@ export function error(e: any) {
       '创建邀请码缺失或无效，请核对后重试。',
       'The invitation is missing or invalid. Check it and try again.',
     ),
+    scheduleWindow: t(
+      '服务器采集只能提前 30 天预约。请临近截止时再预约，或缩短延期时间。',
+      'Schedule collection within 30 days of the deadline or shorten the delay.',
+    ),
+    entriesLimit: t(
+      '每场最多提交 50,000 条记录，请缩小参与范围。',
+      'Limit the list to 50,000 entries.',
+    ),
+    publicationUnavailable: t(
+      '暂时无法读取公示，请稍后重试。抽奖可以照常进行。',
+      'Could not check the post. Try later. The draw can continue.',
+    ),
+    challenge: t(
+      '人机验证未完成，请重试。',
+      'Complete the verification and try again.',
+    ),
+    capacity: t(
+      '暂时无法接受新任务，请稍后再试。现有开奖不受影响。',
+      'New jobs are paused. Try again later. Existing draws continue.',
+    ),
+    quota: t(
+      '已达使用上限，请稍后再试或使用本地采集。',
+      'Usage limit reached. Try later or collect locally.',
+    ),
+    throttled: t(
+      '操作太频繁，请稍后重试。',
+      'Too many requests. Please wait and try again.',
+    ),
+    expiredDraw: t(
+      '本场活动已过期，请重新创建。',
+      'This draw has expired. Start a new one.',
+    ),
     duplicate: t(
-      '这条动态或视频已登记，请到活动大厅查看。',
-      'Already registered. Check the draw directory.',
+      '这场抽奖已登记。请在活动大厅查看，或重新打开创建页发起另一场。',
+      'This draw is already registered. Check the directory or start another draw.',
     ),
     changed: t(
       '与先前保存的名单或规则不一致。',

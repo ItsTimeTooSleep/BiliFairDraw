@@ -127,7 +127,13 @@ const prizes = computed(() => [firstPrize, ...form.extraPrizes])
 const groups = computed(() =>
   prizes.value.map((p) => ({ name: p.name.trim(), count: Number(p.count) })),
 )
+// Keep an in-flight registration stable across reloads, including "now".
+const instance = (sessionStorage.drawInstance ||= Array.from(
+  crypto.getRandomValues(new Uint8Array(16)),
+  (v) => v.toString(16).padStart(2, '0'),
+).join(''))
 const rules = computed<CreateRules>(() => ({
+  instance,
   ...(form.server ? { collection: 'server' as const } : {}),
   timing: { mode: form.mode, seconds: totalSeconds(form.waits[form.mode]) },
   count: groups.value.reduce((sum, p) => sum + p.count, 0),
@@ -187,13 +193,22 @@ async function submit() {
       localStorage.getItem('pending.' + id) ||
       key
     localStorage.setItem('pending.' + id, owner)
-    const e = await request<Event>('events', rules.value, owner, invite.value)
+    const e = await request<Event>(
+      'events',
+      rules.value,
+      owner,
+      invite.value,
+    ).catch((err) => {
+      if (err.message === 'duplicate') sessionStorage.removeItem('drawInstance')
+      throw err
+    })
     await validate(e)
     const expected = registerDraw(rules.value, e.registered)
     check(e.rulesHash === expected.rulesHash && !e.snapshot, 'mismatch')
     localStorage.setItem(storage, owner)
     localStorage.setItem('rules.' + e.id, e.rulesHash)
     localStorage.removeItem('pending.' + e.id)
+    sessionStorage.removeItem('drawInstance')
     sessionStorage.removeItem('draft')
     sessionStorage.removeItem('options')
     await router.push(drawLocation(e, true))
@@ -477,8 +492,8 @@ async function submit() {
                       'The scheduled round determines the ranking. Sign in as the author and check follows on the management page to finalize winners.',
                     )
                   : t(
-                      `每条动态或视频只能发起一次抽奖。参与截止后即可核对名单，确认名单约 ${waitLabel(review)}后自动开奖。`,
-                      `One draw per post. Review the list once entries close. The draw runs automatically about ${waitLabel(review)} after you confirm the list.`,
+                      `同一原帖可发起多场抽奖，请分享本场专属链接。参与截止后即可核对名单，确认名单约 ${waitLabel(review)}后自动开奖。`,
+                      `Each draw has its own link, even on the same post. Review the list once entries close. The draw runs automatically about ${waitLabel(review)} after you confirm the list.`,
                     )
             }}
           </p>

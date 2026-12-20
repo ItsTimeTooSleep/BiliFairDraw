@@ -1,0 +1,49 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>BiliFairDraw</title>
+    <style>
+      body {
+        margin: 0;
+        display: grid;
+        place-items: center;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="verify"></div>
+    <script>
+      const params = new URLSearchParams(location.hash.slice(1))
+      const target = params.get('parent')
+      const action = params.get('action')
+      const sitekey = params.get('sitekey')
+      function done(token) {
+        parent.postMessage({ type: 'bfd-verified', token }, target)
+      }
+      function ready() {
+        if (
+          parent === window ||
+          (target !== location.origin &&
+            !/^chrome-extension:\/\/[a-p]{32}$/.test(target))
+        )
+          return
+        turnstile.render('#verify', {
+          sitekey,
+          action,
+          size: 'flexible',
+          callback: done,
+          'error-callback': () => done(''),
+          'expired-callback': () => done(''),
+        })
+      }
+    </script>
+    <script
+      src="https://challenges.cloudflare.com/turnstile/v0/api.js?onload=ready&amp;render=explicit"
+      async
+      defer
+    ></script>
+  </body>
+</html>

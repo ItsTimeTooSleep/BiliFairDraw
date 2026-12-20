@@ -1,3 +1,4 @@
+import { challenge } from './challenge'
 import type { Comment } from '../core/filters.ts'
 import { validationCodes } from '../core/apiErrors.ts'
 import { check, normalize, type Entry } from '../core/protocol.ts'
@@ -14,9 +15,22 @@ export async function request<T>(
   invite?: string,
 ): Promise<T> {
   if (offline) throw Error('offline')
+  const action = body
+    ? path === 'events'
+      ? 'create'
+      : path.endsWith('/collect')
+        ? 'collect'
+        : ''
+    : ''
+  const token = action ? await challenge(origin, action) : ''
+  const device = action
+    ? (localStorage.bfdDevice ||= crypto.randomUUID().replaceAll('-', ''))
+    : ''
   const res = await fetch(origin + '/api/' + path, {
     method: body ? 'POST' : 'GET',
     headers: {
+      ...(token ? { 'X-Turnstile': token } : {}),
+      ...(device ? { 'X-BFD-Device': device } : {}),
       ...(body ? { 'Content-Type': 'application/json' } : {}),
       ...(key ? { Authorization: 'Bearer ' + key } : {}),
       ...(invite ? { 'X-Invite': invite } : {}),
@@ -24,10 +38,27 @@ export async function request<T>(
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(20000),
   })
+  if (!res.ok && res.status !== 400) {
+    const code = (await res.json().catch(() => null))?.error
+    if (
+      [
+        'entriesLimit',
+        'challenge',
+        'capacity',
+        'throttled',
+        'quota',
+        'expiredDraw',
+        'publicationUnavailable',
+      ].includes(code)
+    )
+      throw Error(code)
+    if (res.status === 429) throw Error('throttled')
+  }
   if (res.status === 413 && path.endsWith('/freeze')) throw Error('profileSize')
   const creating = path === 'events' && !!body
   if (res.status === 400) {
     const code = (await res.json().catch(() => null))?.error
+    if (code === 'scheduleWindow') throw Error(code)
     if (code !== 'invalid' && validationCodes.has(code)) throw Error(code)
     if (!creating) throw Error('invalid')
     const local = ['127.0.0.1', 'localhost'].includes(new URL(origin).hostname)

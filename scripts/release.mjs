@@ -27,6 +27,7 @@ function sourceArchive() {
     'vite.config.ts',
     'public/ticket.svg',
     'public/_routes.json',
+    'public/turnstile.html',
     'functions/api/[[path]].ts',
     'tests/freetsa.b64',
     'tests/quicknet.json',

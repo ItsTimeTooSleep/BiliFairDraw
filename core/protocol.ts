@@ -43,6 +43,7 @@ export function validTiming(timing: DrawTiming) {
 const originalTiming = { mode: 'notice', seconds: 600 } as const
 export const timingOf = (r: Pick<Rules, 'timing'>) => r.timing ?? originalTiming
 export interface Rules {
+  instance?: string
   // Omitted in original BFD/2 host submissions (extension or imported file).
   collection?: 'server'
   timing?: DrawTiming
@@ -241,6 +242,13 @@ function validateChanges(r: Rules, registered: number) {
 }
 export function register(r: Rules, registered = now()): Event {
   const keys = ['count', 'cutoff', 'prize', 'reserves', 'source', 'title']
+  if (r.instance !== undefined) {
+    check(
+      typeof r.instance === 'string' && /^[0-9a-f]{32}$/.test(r.instance),
+      'invalid',
+    )
+    keys.push('instance')
+  }
   if (r.extraPrizes !== undefined) keys.push('extraPrizes')
   if (r.changes !== undefined) keys.push('changes')
   if (r.filters !== undefined) keys.push('filters')
@@ -280,7 +288,9 @@ export function register(r: Rules, registered = now()): Event {
   validateChanges(r, registered)
   if (r.filters !== undefined) validateFilters(r.filters, r.cutoff, r.source)
   const version = 'BFD/2'
-  const id = hash([version, r.source])
+  const id = hash(
+    r.instance ? [version, r.source, r.instance] : [version, r.source],
+  )
   return {
     version,
     id,

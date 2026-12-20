@@ -281,10 +281,22 @@ try {
     await page.route(plainURL + '/api/events', (route) =>
       route.fulfill({ json: rows }),
     )
-    for (const event of [active, drawn, closing])
+    for (const event of [active, drawn, closing]) {
+      await page.route(
+        plainURL + '/api/events/' + event.id + '/status',
+        (route) =>
+          route.fulfill({
+            json: {
+              version: [event.rulesHash, event.round, !!event.result, 0].join(
+                '.',
+              ),
+            },
+          }),
+      )
       await page.route(plainURL + '/api/events/' + event.id, (route) =>
         route.fulfill({ json: event }),
       )
+    }
     const colors = (el) => [
       getComputedStyle(el).color,
       getComputedStyle(el).backgroundColor,
@@ -1173,7 +1185,12 @@ try {
   await snap('interactions-only')
   await page.getByLabel('评论', { exact: true }).check()
   const scope = page.getByRole('combobox', { name: '评论范围' })
+  await page.locator('.settings .fold.expanded').evaluate(async (el) => {
+    await Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {})))
+  })
+  await scope.scrollIntoViewIfNeeded()
   await scope.click()
+  await page.getByRole('option', { name: '一级评论和楼中楼' }).waitFor()
   await shot('rules-menu-mobile')
   await page.getByRole('option', { name: '一级评论和楼中楼' }).click()
   await page.getByRole('button', { name: '选择参与开始时间' }).click()
@@ -1305,7 +1322,65 @@ try {
   await see('发表评论或楼中楼回复')
   await page.locator('.meta summary').first().click()
   const draw = await (await fetch(url + '/api/events')).json()
-  assert.deepEqual(draw[0].rules, fixtureRules)
+  const { instance, ...original } = draw[0].rules
+  assert.match(instance, /^[0-9a-f]{32}$/)
+  assert.deepEqual(original, fixtureRules)
+  const verification = page.locator('dialog.author-dialog[open]')
+  const authorTrigger = page.locator('.author-trigger')
+  await authorTrigger.press('Enter')
+  await verification.waitFor()
+  await verification.screenshot({
+    path: join(work, 'publication-zh.png'),
+    animations: 'disabled',
+  })
+  await verification.getByRole('button', { name: '另发动态' }).click()
+  await verification.getByRole('textbox').fill('not a URL')
+  await verification.getByRole('button', { name: '验证公示' }).click()
+  await see('请粘贴原作者发布的公告动态链接')
+  await escapeDialog()
+  assert.ok(await authorTrigger.evaluate((el) => document.activeElement === el))
+  await page.setViewportSize({ width: 320, height: 760 })
+  await page.locator('.language').click()
+  await page.getByTitle('Toggle dark mode').click()
+  await authorTrigger.click()
+  await verification
+    .getByRole('textbox', { name: 'Announcement URL' })
+    .waitFor()
+  await fit()
+  await page.screenshot({
+    path: join(work, 'publication-en-mobile.png'),
+    animations: 'disabled',
+  })
+  await verification.getByRole('button', { name: 'Original post' }).click()
+  await escapeDialog()
+  await page.getByTitle('Toggle dark mode').click()
+  await page.locator('.language').click()
+  await page.setViewportSize({ width: 1200, height: 900 })
+  await authorTrigger.click()
+  await verification.getByRole('button', { name: '验证公示' }).click()
+  await see('暂时无法读取公示')
+  await page.route(
+    url + '/api/events/' + draw[0].id + '/publication',
+    (route) =>
+      route.fulfill({
+        json: {
+          publication: {
+            author: '42',
+            kind: 'source',
+            url: 'https://t.bilibili.com/' + fixtureRules.source,
+            rulesHash: draw[0].rulesHash,
+            observed: clock,
+          },
+        },
+      }),
+  )
+  await verification.getByRole('button', { name: '验证公示' }).click()
+  await see('原作者已公示')
+  await escapeDialog()
+  assert.equal(
+    await page.locator('.author-proof').getAttribute('href'),
+    'https://t.bilibili.com/' + fixtureRules.source,
+  )
   assert.equal(draw[0].round, 0)
   assert.equal(draw[0].rules.filters.level, 3)
   assert.equal(draw[0].rules.filters.vip, true)
@@ -1336,9 +1411,26 @@ try {
     await snap('host-' + width)
   }
   await snap('host')
+  // The archived TSA response is bound to a legacy ID. Keep the new draw and
+  // also exercise a second, independently owned draw on the very same source.
+  const legacyKey = randomBytes(32).toString('hex')
+  const legacy = await app.inject({
+    method: 'POST',
+    url: '/api/events',
+    headers: { authorization: 'Bearer ' + legacyKey },
+    payload: fixtureRules,
+  })
+  assert.equal(legacy.statusCode, 201)
+  assert.notEqual(legacy.json().id, draw[0].id)
+  draw[0] = legacy.json()
+  await page.evaluate(
+    ([id, key]) => localStorage.setItem('owner.' + id, key),
+    [draw[0].id, legacyKey],
+  )
   clock = 1797749746
   await page.clock.setFixedTime(new Date(clock * 1000))
-  await page.reload()
+  await page.goto(url + '/manage/' + draw[0].id)
+  await see('查看同一原帖的其他抽奖')
   await page.getByText('获取参与名单', { exact: true }).click()
   await see('观众0')
   await page.locator('.records .excerpt').first().click()
@@ -1424,16 +1516,21 @@ try {
   await see('服务返回的数据与本地承诺不符')
   await page.locator('nav a[href="/draws"]').click()
   await see('冬日观众回馈')
-  await page.locator('.event .mine').waitFor()
+  await page.locator('.event .mine').nth(1).waitFor()
   await snap('directory')
   await page.locator('nav a[href="/create"]').click()
   await see('活动设置')
   await page.goBack()
-  await page.locator('.event .mine').waitFor()
+  await page.locator('.event .mine').nth(1).waitFor()
   await page.waitForURL(url + '/draws')
   await page.goForward()
   await see('活动设置')
   const proof = await example()
+  await page.route(url + '/api/events/' + proof.id + '/status', (route) =>
+    route.fulfill({
+      json: { version: [proof.rulesHash, proof.round, true, 0].join('.') },
+    }),
+  )
   await page.route(url + '/api/events/' + proof.id, (route) =>
     route.fulfill({ json: proof }),
   )

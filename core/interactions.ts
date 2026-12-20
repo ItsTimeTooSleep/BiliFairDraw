@@ -40,7 +40,7 @@ export function captureError(error: unknown, fallback = 'capture') {
     ? error.message
     : fallback
 }
-async function sourceApi(
+export async function sourceApi(
   source: string,
   signal: AbortSignal,
   requireAuthor: boolean,

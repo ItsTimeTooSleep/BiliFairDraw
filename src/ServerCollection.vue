@@ -121,6 +121,9 @@ const issue = computed(() => {
   if (
     [
       'few',
+      'entriesLimit',
+      'expiredDraw',
+      'profileSize',
       'timestamp',
       'expired',
       'limited',
