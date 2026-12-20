@@ -156,6 +156,10 @@ defineProps<{ step: number }>()
   </svg>
 </template>
 <style scoped>
+.guide-art {
+  user-select: none;
+  -webkit-user-select: none;
+}
 .action,
 .flash {
   transform-box: fill-box;

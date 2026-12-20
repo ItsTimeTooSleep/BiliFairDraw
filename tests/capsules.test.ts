@@ -1,41 +1,57 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { capsules } from '../src/capsules.ts'
-import { initial, turn, transform, radius } from '../src/guideMachine.ts'
+import {
+  bowl,
+  colors,
+  initial,
+  offsets,
+  orbit,
+  pegRadius,
+  radius,
+  simulate,
+} from '../src/guideMachine.ts'
 
-test('guide capsules move independently, stay in the bowl and resume from rest', () => {
-  let pile = initial
-  for (let cycle = 0; cycle < 8; cycle++) {
-    const { frames, end } = turn(pile)
-    const paths = frames.map((track, i) => {
-      assert.equal(track[0].transform, transform(pile[i]))
-      assert.equal(track.at(-1)?.transform, transform(end[i]))
-      return track.map((frame) =>
-        String(frame.transform)
-          .match(/-?[\d.]+/g)!
-          .map(Number),
-      )
-    })
-    const r = radius + 1.8
-    for (const [i, path] of paths.entries()) {
-      for (const [k, [x, y]] of path.entries()) {
-        assert.ok(Math.hypot(x - 113, y - 91) + r <= 65.5)
-        assert.ok(y + r <= 129.5)
-        for (let j = 0; j < i; j++) {
-          const [ox, oy] = paths[j][k]
-          assert.ok(Math.hypot(x - ox, y - oy) >= 2 * r)
-        }
-      }
-      const [x, y] = path.at(-2)!
-      assert.ok(Math.hypot(end[i].x - x, end[i].y - y) < 0.6)
-    }
-    // A rigid group rotation cannot increase the distance between neighbours.
-    const distances = paths[1].map(([x, y], i) =>
-      Math.hypot(x - paths[2][i][0], y - paths[2][i][1]),
+test('a stationary drum cannot launch capsules', () => {
+  for (const { balls } of simulate(initial, false)) {
+    balls.forEach((b, i) =>
+      assert.ok(Math.hypot(b.x - initial[i].x, b.y - initial[i].y) < 0.25),
     )
-    if (!cycle) assert.ok(Math.max(...distances) - distances[0] > 25)
-    pile = end
   }
+})
+
+test('the crank lifts and releases four capsules without crossing the drum or lifters', () => {
+  const frames = simulate()
+  assert.equal(frames[0].angle, 0)
+  assert.equal(frames.at(-1)!.angle, 360)
+  for (const { angle, balls } of frames) {
+    assert.equal(balls.length, colors.length)
+    for (const [i, b] of balls.entries()) {
+      assert.ok(Math.hypot(b.x, b.y) + radius <= bowl)
+      for (const offset of offsets) {
+        const phase = ((angle + offset) * Math.PI) / 180
+        assert.ok(
+          Math.hypot(
+            b.x - orbit * Math.cos(phase),
+            b.y - orbit * Math.sin(phase),
+          ) >=
+            radius + pegRadius,
+        )
+      }
+      for (const a of balls.slice(0, i))
+        assert.ok(Math.hypot(b.x - a.x, b.y - a.y) >= 2 * radius)
+    }
+  }
+  const after = frames.filter((f) => f.angle === 360)
+  assert.ok(frames.some((f) => f.balls.some((b) => b.y < -30)))
+  // Gravity still acts after the crank stops. The last tenth of a second is at rest.
+  const last = after.at(-1)!.balls
+  assert.ok(after[0].balls.some((b, i) => last[i].y - b.y > 20))
+  last.forEach((b, i) => {
+    const prior = after.at(-13)!.balls[i]
+    assert.ok(Math.hypot(b.x - prior.x, b.y - prior.y) < 0.1)
+    assert.ok(Math.abs(b.angle - prior.angle) < 1)
+  })
 })
 
 test('capsules hold through wind-up and roll only as they travel', () => {

@@ -16,7 +16,7 @@ import { vReveal } from './reveal'
         :key="i"
         :style="{ '--i': i }"
       >
-        <RouterLink :to="guideLink(i + 1)">
+        <RouterLink :to="guideLink(i + 1)" draggable="false">
           <span class="sketch">
             <svg
               v-if="i < stages.length - 1"

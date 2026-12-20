@@ -498,6 +498,8 @@ try {
   const trail = page.locator('section.trail')
   const guide = page.locator('.guide')
   assert.equal(await trail.locator('li a').count(), 6)
+  assert.equal(await trail.locator('li a .guide-art').count(), 6)
+  assert.equal(await trail.locator('li button').count(), 0)
   for (const width of [1440, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 })
     await trail.scrollIntoViewIfNeeded()
@@ -519,7 +521,19 @@ try {
       animations: 'disabled',
     })
   }
-  await trail.locator('li a').nth(3).click()
+  for (const step of [1, 2, 3, 5, 6, 4]) {
+    await trail
+      .locator('li a .guide-art')
+      .nth(step - 1)
+      .click()
+    await page.waitForURL(url + '/guide?step=' + step)
+    await guide
+      .locator('.index li')
+      .nth(step - 1)
+      .locator('[aria-current=step]')
+      .waitFor()
+    if (step !== 4) await page.goBack()
+  }
   await see('更新原帖的置顶评论')
   await guide.locator('.roles a').last().press('Enter')
   await page.waitForURL(url + '/guide?step=4&role=guest')
@@ -560,11 +574,11 @@ try {
     () =>
       document
         .querySelector('.guide .mini-machine')
-        ?.getAnimations({ subtree: true }).length === 6,
+        ?.getAnimations({ subtree: true }).length === 7,
   )
   const machine = guide.locator('.mini-machine')
   const poses = []
-  for (const ms of [0, 300, 800, 2000]) {
+  for (const ms of [0, 300, 800, 1350, 2000, 2950]) {
     poses.push(
       await machine.evaluate((el, ms) => {
         for (const track of el.getAnimations({ subtree: true })) {
@@ -584,7 +598,17 @@ try {
   assert.notEqual(poses[0][4], poses[1][4])
   assert.notEqual(poses[0][2], poses[1][2])
   assert.notEqual(poses[0][1], poses[2][1])
-  assert.notDeepEqual(poses[0], poses[3])
+  assert.notDeepEqual(poses[0], poses.at(-1))
+  assert.equal(await guide.locator('.heading button, .heading a').count(), 0)
+  await machine.evaluate((el) =>
+    el.getAnimations({ subtree: true }).forEach((track) => track.finish()),
+  )
+  await guide.locator('.guide-art').hover()
+  await guide.locator('.guide-art').click()
+  assert.equal(
+    await machine.evaluate((el) => el.getAnimations({ subtree: true }).length),
+    0,
+  )
   await guide.locator('.index a').first().click()
   await see('发到原帖评论区并置顶')
   await page.locator('.language').click()
