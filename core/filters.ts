@@ -14,6 +14,8 @@ export interface Filters {
   like: boolean
   repost: boolean
   follow: boolean
+  // Absence preserves BFD/2 rules created before post-draw checks existed.
+  followMode?: 'after'
   exclude: string[]
 }
 
@@ -44,11 +46,16 @@ export type Comment = Entry & {
 }
 
 export const reactionsOnly = (f?: Filters) => f?.scope === 'none'
+export const followBefore = (f?: Filters) => !!f?.follow && !f.followMode
 export const needsReactions = (f?: Filters) => !!(f?.like || f?.repost)
 export function validateFilters(f: Filters, cutoff: number, source = '') {
   const valid =
     f &&
-    Object.keys(f).every((k) => Object.hasOwn(defaults, k)) &&
+    Object.keys(f).every(
+      (k) =>
+        Object.hasOwn(defaults, k) ||
+        (k === 'followMode' && f.follow && f.followMode === 'after'),
+    ) &&
     Object.keys(defaults).every((k) => Object.hasOwn(f, k)) &&
     ['top', 'all', 'nested', 'none'].includes(f.scope) &&
     (['like', 'repost', 'follow'] as const).every(
@@ -65,7 +72,6 @@ export function validateFilters(f: Filters, cutoff: number, source = '') {
     [f.start, f.level, f.minLength, f.maxLength].every(
       (x) => Number.isSafeInteger(x) && x >= 0,
     ) &&
-    f.start <= cutoff &&
     f.level <= 6 &&
     f.minLength <= 90000 &&
     f.maxLength <= 90000 &&
@@ -88,6 +94,7 @@ export function validateFilters(f: Filters, cutoff: number, source = '') {
       (id) => typeof id === 'string' && /^[1-9]\d{0,19}$/.test(id),
     )
   if (!valid) throw Error('filters')
+  if (!(f.start <= cutoff)) throw Error('filtersStart')
 }
 export function needsText(f: Filters) {
   return !!(
@@ -105,7 +112,7 @@ export function requirements(f?: Filters) {
         ...(f.scope === 'nested' || f.scope === 'all' ? ['reply'] : []),
         ...(f.like ? ['liked'] : []),
         ...(f.repost ? ['reposted'] : []),
-        ...(f.follow ? ['following'] : []),
+        ...(followBefore(f) ? ['following'] : []),
         ...(needsText(f) ? ['text'] : []),
         ...(f.level ? ['level'] : []),
         ...(f.vip ? ['vip'] : []),
@@ -169,11 +176,23 @@ export function eligibility(r: Rules, en: boolean) {
               'One entry per UID, using the first eligible comment.',
             ),
     ...describe(r, en).map((x) => '• ' + x),
-    ...(needsReactions(f) || f?.follow
+    ...(f?.followMode
       ? [
           t(
-            '互动状态以读取名单时为准。',
-            'Required likes, reposts and follows are checked at collection time.',
+            '开奖后按随机排名核验关注，未关注者依次跳过。核验时的关注状态和记录时间将公开。',
+            'Follows are checked in rank order after the draw. Non-followers are skipped. The reported status and time are public.',
+          ),
+        ]
+      : []),
+    ...(needsReactions(f) || followBefore(f)
+      ? [
+          t(
+            followBefore(f)
+              ? '开奖前核验关注，互动状态以读取名单时为准。'
+              : '点赞和转发以读取名单时为准。',
+            followBefore(f)
+              ? 'Following and other interactions are checked before the draw at collection time.'
+              : 'Likes and reposts are checked at collection time.',
           ),
         ]
       : []),
@@ -272,9 +291,9 @@ export function selectComments(rows: Comment[], rules: Rules) {
         (f.repost && !row.reposted)
       )
         return false
-      if (f.follow && typeof row.following !== 'boolean')
+      if (followBefore(f) && typeof row.following !== 'boolean')
         throw Error('metadata')
-      if (f.follow && !row.following) return false
+      if (followBefore(f) && !row.following) return false
       if ((f.vip && !row.vip) || (f.level && row.level! < f.level)) return false
       const text = (typeof row.text === 'string' ? row.text : '').trim()
       const size = Array.from(text).length

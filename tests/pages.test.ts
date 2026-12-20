@@ -51,6 +51,7 @@ test('Pages routes only application API paths to the configured origin', async (
     '/api/events',
     '/api/events/' + id + '/freeze',
     '/api/events/' + id + '/amend',
+    '/api/events/' + id + '/checks',
   ]) {
     const r = await call(path, 'POST')
     assert.equal(r.status, 201)

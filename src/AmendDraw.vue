@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { CalendarClock, Gift } from 'lucide-vue-next'
+import PaperDialog from './PaperDialog.vue'
 import {
   amend,
   check,
@@ -13,95 +13,114 @@ import {
 } from '../core/protocol'
 import { t, local, busy, run, toast } from './ui'
 import { request } from './client'
+import { waitLabel } from './drawTiming'
+import DateTimeField from './DateTimeField.vue'
+import { endOfDay, parseMinute, validMinute } from './localMinute'
 const { event, owner } = defineProps<{ event: Event; owner: string }>()
 const emit = defineEmits<{ updated: [event: Event] }>()
 const mode = ref<'delay' | 'bonus'>('delay')
+const dialog = ref<InstanceType<typeof PaperDialog>>()
+const failure = ref('')
+function open(action: typeof mode.value) {
+  if (action !== mode.value) reason.value = ''
+  mode.value = action
+  failure.value = ''
+  dialog.value?.open()
+}
+defineExpose({ open })
+const title = computed(() =>
+  mode.value === 'delay'
+    ? t('推迟名单确认', 'Postpone confirmation')
+    : t('追加奖品', 'Add prize'),
+)
 const reason = ref(''),
   name = ref(''),
   count = ref(1)
 const earliest = Math.max(now(), event.rules.cutoff, confirmAfter(event.rules))
-const after = ref(local(earliest + 86400))
+const after = ref(endOfDay(earliest, 1))
+const min = Math.ceil((earliest + 1) / 60) * 60
+const afterLabel = computed(() =>
+  t('最早确认名单时间（本地时间）', 'Earliest confirmation (local time)'),
+)
+const afterError = computed(() => {
+  const seconds = parseMinute(after.value)
+  if (!validMinute(seconds))
+    return t(
+      '请输入有效时间，格式为 YYYY-MM-DD HH:mm。',
+      'Enter a valid time in YYYY-MM-DD HH:mm format.',
+    )
+  if (seconds < min)
+    return (
+      t('最早可选时间为 ', 'Earliest time is ') + local(min).replace('T', ' ')
+    )
+  return ''
+})
 const remaining = computed(
   () => 1000 - event.rules.count - event.rules.reserves,
 )
 function submit() {
-  run(async () => {
-    const original = event
-    const change: Amendment =
-      mode.value === 'delay'
-        ? { reason: reason.value.trim(), after: Date.parse(after.value) / 1000 }
-        : {
-            reason: reason.value.trim(),
-            bonus: { name: name.value.trim(), count: count.value },
-          }
-    amend(original, change)
-    const next = await request<Event>(
-      'events/' + original.id + '/amend',
-      { rulesHash: original.rulesHash, change },
-      owner,
-    )
-    await validate(next)
-    const expected = amend(original, change, next.rules.changes?.at(-1)?.at)
-    check(
-      !next.snapshot &&
-        !next.result &&
-        next.registered === original.registered &&
-        next.rulesHash === expected.rulesHash,
-      'mismatch',
-    )
-    emit('updated', next)
-    toast(
-      t(
-        '变更已公开，原活动链接仍有效。',
-        'Update published. Existing draw links still work.',
-      ),
-    )
-  })
+  if (mode.value === 'delay' && afterError.value) return
+  failure.value = ''
+  run(
+    async () => {
+      const original = event
+      const change: Amendment =
+        mode.value === 'delay'
+          ? { reason: reason.value.trim(), after: parseMinute(after.value) }
+          : {
+              reason: reason.value.trim(),
+              bonus: { name: name.value.trim(), count: count.value },
+            }
+      amend(original, change)
+      const next = await request<Event>(
+        'events/' + original.id + '/amend',
+        { rulesHash: original.rulesHash, change },
+        owner,
+      )
+      await validate(next)
+      const expected = amend(original, change, next.rules.changes?.at(-1)?.at)
+      check(
+        !next.snapshot &&
+          !next.result &&
+          next.registered === original.registered &&
+          next.rulesHash === expected.rulesHash,
+        'mismatch',
+      )
+      dialog.value?.close()
+      emit('updated', next)
+      toast(
+        t(
+          '变更已公开，原活动链接仍有效。',
+          'Update published. Existing draw links still work.',
+        ),
+      )
+    },
+    (message) => {
+      failure.value = message
+    },
+  )
 }
 </script>
 <template>
-  <details class="amend">
-    <summary>{{ t('延期或追加奖品', 'Postpone or add prizes') }}</summary>
+  <PaperDialog ref="dialog" class="amend" :aria-label="title">
+    <h2>{{ title }}</h2>
     <p v-if="(event.rules.changes?.length ?? 0) >= maxChanges" class="muted">
       {{ t('已达到变更次数上限。', 'Update limit reached.') }}
     </p>
     <form v-else @submit.prevent="submit">
-      <div class="line">
-        <button
-          type="button"
-          :aria-pressed="mode === 'delay'"
-          @click="mode = 'delay'"
-        >
-          <CalendarClock :size="16" />{{ t('推迟确认', 'Postpone') }}
-        </button>
-        <button
-          type="button"
-          :aria-pressed="mode === 'bonus'"
-          :disabled="!remaining"
-          @click="mode = 'bonus'"
-        >
-          <Gift :size="16" />{{ t('追加奖品', 'Add prize') }}
-        </button>
-      </div>
       <template v-if="mode === 'delay'">
-        <label
-          >{{
-            t(
-              '最早确认名单时间（本地时间）',
-              'Earliest confirmation (local time)',
-            )
-          }}
-          <input
-            type="datetime-local"
-            required
-            v-model="after"
-            :min="local(earliest + 60)"
-          />
-        </label>
+        <b>{{ afterLabel }}<em>*</em></b>
+        <DateTimeField
+          v-model="after"
+          required
+          :label="afterLabel"
+          :min="min"
+          :error="afterError"
+        />
         <small>{{
           t(
-            '参与截止时间不变。到时仍需手动确认名单，确认后约 10 分钟自动开奖。',
-            'Entries close as planned. Confirm the list manually at or after this time. The draw follows about 10 minutes later.',
+            `参与截止时间不变。到时仍需手动确认名单，确认后约 ${waitLabel(event.rules)}${event.rules.filters?.followMode ? '生成随机排名' : '自动开奖'}。`,
+            `Entries close as planned. Confirm the list manually at or after this time. ${event.rules.filters?.followMode ? 'Ranking' : 'The draw'} follows about ${waitLabel(event.rules)} later.`,
           )
         }}</small>
       </template>
@@ -112,8 +131,8 @@ function submit() {
             }}<input maxlength="60" v-model="name"
           /></label>
           <label
-            >{{ t('新增名额', 'Additional slots')
-            }}<input
+            >{{ t('新增名额', 'Additional slots') }}<em>*</em
+            ><input
               type="number"
               required
               min="1"
@@ -133,9 +152,10 @@ function submit() {
         >
       </template>
       <label
-        >{{ t('变更原因（公开）', 'Reason (public)')
-        }}<input v-model="reason" required maxlength="160"
+        >{{ t('变更原因（公开）', 'Reason (public)') }}<em>*</em
+        ><input v-model="reason" required maxlength="160"
       /></label>
+      <p v-if="failure" role="alert" class="warning">{{ failure }}</p>
       <div class="line spread">
         <small>{{
           t('发布后不可撤回或修改。', 'Published changes are permanent.')
@@ -145,25 +165,18 @@ function submit() {
         </button>
       </div>
     </form>
-  </details>
+  </PaperDialog>
 </template>
 <style scoped>
-.amend {
-  margin: 18px 0 0;
-  border-top: 1px solid var(--border);
-  padding-top: 16px;
+h2 {
+  padding-right: 40px;
+  margin-bottom: 20px;
+}
+form {
   font-size: 14px;
 }
-button[aria-pressed] {
-  color: var(--muted);
-  border-radius: 9px;
-  padding: 8px 12px;
-  gap: 6px;
-  font-weight: 600;
-}
-button[aria-pressed='true'] {
-  background: var(--wash);
-  color: var(--a);
+form > .line {
+  margin-top: 24px;
 }
 form > small {
   display: block;

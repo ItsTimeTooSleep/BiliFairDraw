@@ -14,6 +14,8 @@ import {
   atRound,
   verify,
   ruleHistory,
+  checkEvidence,
+  reviewResult,
   type LogRow,
   type Event,
 } from '../core/protocol.ts'
@@ -41,22 +43,49 @@ for (const id of new Set(rows.map((r) => r.id))) {
   const base = await validate(e)
   if (e.id !== id) throw Error('Wrong activity')
   if (e.result) await verify(e)
-  const states = [
+  const states: (Event | ReturnType<typeof checkEvidence>)[] = [
     ...ruleHistory(e),
     ...(base.snapshot ? [base] : []),
-    ...(e.result ? [e] : []),
   ]
+  const review = e.result?.review
+  if (e.result && review) {
+    states.push({
+      ...base,
+      result: {
+        beacon: e.result.beacon,
+        ...reviewResult(e.rules, e.round, review.order, []),
+      },
+    })
+    // The last check commits the complete draw. Intermediate checks are deltas.
+    const count = review.checks.length - (review.next ? 0 : 1)
+    for (let i = 0; i < count; i++) states.push(checkEvidence(e, i))
+  }
+  if (e.result && !review?.next) states.push(e)
   const history = rows.filter((r) => r.id === id)
+  const kinds = ['registered', ...(e.rules.changes ?? []).map(() => 'amended')]
+  if (base.snapshot) kinds.push('frozen')
+  if (review) {
+    kinds.push('ranked')
+    for (let i = 0; i < review.checks.length - (review.next ? 0 : 1); i++)
+      kinds.push('checked')
+  }
+  if (e.result && !review?.next) kinds.push('drawn')
   if (
     history.length !== states.length ||
-    states.some((s, i) => hash(s) !== history[i].digest)
+    states.some(
+      (s, i) => kinds[i] !== history[i].kind || hash(s) !== history[i].digest,
+    )
   )
     throw Error('Inconsistent state, repeat to rule out a concurrent update')
   for (const [i, state] of states.entries()) {
     const kind = history[i].kind
     const file = resolve(
       folder,
-      id + '-' + kind + (kind === 'amended' ? '-' + i : '') + '.json',
+      id +
+        '-' +
+        kind +
+        (kind === 'amended' || kind === 'checked' ? '-' + i : '') +
+        '.json',
     )
     if (existsSync(file)) {
       if (hash(JSON.parse(readFileSync(file, 'utf8'))) !== hash(state))

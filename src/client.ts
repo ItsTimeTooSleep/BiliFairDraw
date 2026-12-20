@@ -1,4 +1,5 @@
 import type { Comment } from '../core/filters.ts'
+import { validationCodes } from '../core/apiErrors.ts'
 import { check, normalize, type Entry } from '../core/protocol.ts'
 export const extension = location.protocol === 'chrome-extension:'
 export const offline = import.meta.env.MODE === 'offline'
@@ -23,15 +24,22 @@ export async function request<T>(
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(20000),
   })
+  const creating = path === 'events' && !!body
+  if (res.status === 400) {
+    const code = (await res.json().catch(() => null))?.error
+    if (code !== 'invalid' && validationCodes.has(code)) throw Error(code)
+    if (!creating) throw Error('invalid')
+    const local = ['127.0.0.1', 'localhost'].includes(new URL(origin).hostname)
+    throw Error(local ? 'localCreateRejected' : 'createRejected')
+  }
   if (!res.ok)
     throw Error(
       (
         {
           503: 'timestamp',
-          403: 'forbidden',
-          409: path === 'events' ? 'duplicate' : 'locked',
+          403: creating ? 'invite' : 'forbidden',
+          409: creating ? 'duplicate' : 'locked',
           404: 'missing',
-          400: 'invalid',
         } as Record<number, string>
       )[res.status] || 'network',
     )

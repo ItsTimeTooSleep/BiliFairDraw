@@ -21,7 +21,7 @@ import { type Event, now, atRound } from '../core/protocol.ts'
 import { drawLocation, ownsDraw } from './drawLinks'
 import { prizeSummary } from './prizes'
 import { confirmAfter } from '../core/protocol'
-type Summary = Event & { size?: number; done: boolean }
+type Summary = Event & { size?: number; done: boolean; reviewing?: boolean }
 const events = ref<Summary[]>([]),
   loading = ref(false),
   failed = ref(false)
@@ -119,17 +119,19 @@ onMounted(load)
         >
       </div>
       <span class="tag">{{
-        e.done
-          ? t('已开奖', 'Drawn')
-          : e.size
-            ? t('已冻结', 'Frozen')
-            : confirmAfter(e.rules) > now()
-              ? t('确认已延期', 'Confirmation delayed')
-              : now() > e.rules.cutoff
-                ? t('待提交', 'Awaiting list')
-                : now() < (e.rules.filters?.start || 0)
-                  ? t('未开始', 'Upcoming')
-                  : t('进行中', 'Open')
+        e.reviewing
+          ? t('待核验关注', 'Checking follows')
+          : e.done
+            ? t('已开奖', 'Drawn')
+            : e.size
+              ? t('已冻结', 'Frozen')
+              : confirmAfter(e.rules) > now()
+                ? t('确认已延期', 'Confirmation delayed')
+                : now() > e.rules.cutoff
+                  ? t('待提交', 'Awaiting list')
+                  : now() < (e.rules.filters?.start || 0)
+                    ? t('未开始', 'Upcoming')
+                    : t('进行中', 'Open')
       }}</span><ChevronRight
     /></RouterLink>
   </section>

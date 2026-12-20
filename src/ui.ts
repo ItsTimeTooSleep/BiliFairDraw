@@ -35,13 +35,41 @@ export function error(e: any) {
       '请输入完整的 B 站动态链接、视频链接或 BV 号。',
       'Enter a Bilibili post URL, video URL or BV ID.',
     ),
+    title: t(
+      '请填写活动名称，去掉控制字符并将长度限制在 80 个字符以内。',
+      'Enter a draw title of up to 80 characters without control characters.',
+    ),
+    prize: t(
+      '请检查各奖项，每项至少 1 个名额，奖品名称最多 80 个字符且不能含控制字符。',
+      'Allow at least one slot per prize. Use up to 80 characters without control characters for each prize name.',
+    ),
+    slots: t(
+      '中奖名额至少 1 个，候补可填 0。两项均须为整数，合计最多 1,000 个。',
+      'Use whole numbers with at least one winner and zero or more reserves. The total cannot exceed 1,000.',
+    ),
+    registrationTime: t(
+      '活动登记时间异常，请核对设备和服务器的日期后重试。',
+      'The registration time is invalid. Check the device and server dates and try again.',
+    ),
+    filtersStart: t(
+      '评论开始时间晚于实际截止时间。请返回修改开始时间，或指定更晚的截止时间。',
+      'Comments start after entries close. Edit the start time or choose a later closing time.',
+    ),
+    timing: t(
+      '等待时长须在 15 秒至 24 小时之间。请填写整数，秒数为 0 至 59。',
+      'Choose a wait of 15 seconds to 24 hours. Use whole minutes and 0–59 seconds.',
+    ),
     time: t(
       '请检查参与截止时间，年份应在 1970 至 2099 年之间。',
       'Check the closing time. Choose a date between 1970 and 2099.',
     ),
     forbidden: t(
-      '请检查创建邀请码或使用登记活动的浏览器。',
-      'Check your invitation or use the browser that registered the draw.',
+      '请使用创建此活动的浏览器操作。',
+      'Use the browser that created this draw.',
+    ),
+    invite: t(
+      '创建邀请码缺失或无效，请核对后重试。',
+      'The invitation is missing or invalid. Check it and try again.',
     ),
     duplicate: t(
       '这条动态或视频已登记，请到活动大厅查看。',
@@ -65,8 +93,16 @@ export function error(e: any) {
     ),
     window: t('当前不在名单提交时段内。', 'The submission window is closed.'),
     invalid: t(
-      '请检查活动信息、时间与人数。中奖和候补合计最多 1,000 人。',
-      'Review the fields and dates. Up to 1,000 places including reserves.',
+      '无法识别提交的数据，请刷新页面后重试。',
+      'The submitted data was not recognized. Refresh the page and try again.',
+    ),
+    createRejected: t(
+      '服务未接受这份规则，可能与页面版本不兼容。请刷新重试，若仍失败，请联系管理员。',
+      'The service rejected these rules. Refresh and try again. If the problem persists, ask the administrator to check the service version.',
+    ),
+    localCreateRejected: t(
+      '本地服务未接受这份规则，可能仍在运行旧版。请重启本地抽奖服务并刷新页面后重试。',
+      'The local service rejected these rules and may be out of date. Restart the local draw service and refresh this page.',
     ),
     few: t(
       '有效人数不足，无法分配全部中奖与候补名额。',
@@ -86,12 +122,20 @@ export function error(e: any) {
       'Use a dynamic post for likes and reposts, or deselect them.',
     ),
     filters: t(
-      '请核对起止时间、字数范围、关键词冲突和排除 UID（最多 100 个）。',
-      'Check start time, lengths, conflicting phrases and up to 100 excluded UIDs.',
+      '无法验证参与规则，请重新加载活动并核对规则。',
+      'Could not validate the entry rules. Reload the draw and review the rules.',
     ),
     author: t(
       '核对关注需要在此浏览器登录原帖作者账号。也可以导入带关注状态的 JSON。',
       'Sign in as the post author or import a JSON file with follow status.',
+    ),
+    reviewAuthor: t(
+      '请在同一浏览器登录原帖作者账号，再继续核验。',
+      'Sign in as the post author in this browser to resume checks.',
+    ),
+    reviewPaused: t(
+      '核验已暂停。请检查网络后继续，已保存的记录会保留。',
+      'Checks paused. Check your connection and resume. Saved checks are retained.',
     ),
     metadata: t(
       '记录缺少参与规则所需的字段。请重新获取，或按示例导入 JSON。',
@@ -100,6 +144,10 @@ export function error(e: any) {
     bridge: t(
       '无法连接扩展，请重新加载扩展并刷新网页。',
       'Reload the extension and refresh this page.',
+    ),
+    updateExtension: t(
+      '请将新版扩展解压到原目录，重新加载扩展并刷新网页。',
+      'Update the extension in its original folder, reload it and refresh the page.',
     ),
     occupied: t(
       '正在读取另一份名单，请稍后重试。',
@@ -116,6 +164,30 @@ export function error(e: any) {
     partial: t(
       '分页未完成，请重新获取或核对后导入文件。',
       'Incomplete pages. Retry or import a checked file.',
+    ),
+    transfer: t(
+      '网页未收到完整名单，请重新加载扩展并刷新网页。',
+      'The list transfer was incomplete. Reload the extension and refresh this page.',
+    ),
+    partialComments: t(
+      '未能读全一级评论，请稍后重试或导入核对过的名单。',
+      'Could not verify all top-level comments. Retry later or import a checked list.',
+    ),
+    pageChanged: t(
+      '读取期间评论发生变化，请重新获取名单。',
+      'Comments changed during collection. Collect the list again.',
+    ),
+    partialReplies: t(
+      '未能读全楼中楼回复，请稍后重试或导入核对过的名单。',
+      'Some nested replies are missing. Retry later or import a checked list.',
+    ),
+    partialReactions: t(
+      '未能读全点赞或转发记录，请稍后重试或导入核对过的名单。',
+      'Some likes or reposts are missing. Retry later or import a checked list.',
+    ),
+    limited: t(
+      'B 站暂时限制了读取，请稍后再试。',
+      'Bilibili temporarily limited access. Try again later.',
     ),
     unavailable: t(
       '指定轮次暂时不可用，请稍后重试。',
@@ -134,13 +206,13 @@ export function error(e: any) {
     )
   )
 }
-export async function run(fn: () => Promise<void>) {
+export async function run(fn: () => Promise<void>, onError = toast) {
   if (busy.value) return
   busy.value = true
   try {
     await fn()
   } catch (e) {
-    toast(error(e))
+    onError(error(e))
   } finally {
     busy.value = false
   }
@@ -149,8 +221,10 @@ export async function copy(value: string) {
   try {
     await navigator.clipboard.writeText(value)
     toast(t('已复制', 'Copied'))
+    return true
   } catch {
     toast(t('请手动选取并复制。', 'Select and copy manually.'))
+    return false
   }
 }
 watchEffect(() => {

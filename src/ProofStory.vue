@@ -3,7 +3,7 @@ import { vReveal } from './reveal'
 import { computed, ref, nextTick } from 'vue'
 import { ChevronDown, Download, Plus } from 'lucide-vue-next'
 import { verifierUrl } from './client'
-import { delaySeconds, quicknet } from '../core/protocol'
+import { quicknet } from '../core/protocol'
 import { t } from './ui'
 import PaperDialog from './PaperDialog.vue'
 import ProofArt from './ProofArt.vue'
@@ -19,7 +19,7 @@ const chapters = computed(() => [
     tech: 'SHA-256',
     formula: [
       'listHash = H(entries)',
-      `rulesHash = H(["BFD/2", id, chainHash, ${delaySeconds}, rules])`,
+      'rulesHash = H(["BFD/2", id, chainHash, waitSeconds, rules])',
     ],
     detail: t(
       '每条公开记录保留 UID、记录 ID 和时间。默认每个 UID 取最早一条有效记录，按 UID 数值升序排列。逐条抽奖时，同一 UID 内再按时间和记录 ID 排序。',
@@ -55,13 +55,13 @@ const chapters = computed(() => [
     label: t('公共随机数', 'Randomness'),
     title: t('开奖轮次，提前定好', 'Fix the beacon round'),
     body: t(
-      '系统选定时间戳签发满 10 分钟时或之后的首个 drand 轮次。即使公布延迟，开奖也只能用这一轮的公共随机数。',
-      'The protocol picks the first drand quicknet round at least 10 minutes after timestamping. Only that round’s verified randomness counts, even if it arrives late.',
+      '从时间戳签发时开始，按规则约定的时长等待，选取等待期满时或之后的首个 drand 轮次。即使公布延迟，开奖也只能用这一轮的公共随机数。',
+      'The protocol picks the first drand round at or after the timestamp plus the agreed wait. Only that round’s verified randomness counts, even if it arrives late.',
     ),
     tech: 'drand · quicknet',
     formula: [
       `G = ${quicknet.genesis_time}`,
-      `round = ceil((at + ${delaySeconds} − G) / ${quicknet.period}) + 1`,
+      `round = ceil((at + waitSeconds − G) / ${quicknet.period}) + 1`,
     ],
     detail: t(
       'G 是 quicknet 的起始时间，单位为 Unix 秒。每 3 秒一轮。验证器从已签发的时间戳推导轮次，再用内置的 quicknet 公钥校验该轮的 BLS 签名和随机值。',

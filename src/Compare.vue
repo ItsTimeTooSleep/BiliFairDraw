@@ -6,6 +6,7 @@ import { compareRecords, compareList } from '../core/compare.ts'
 import { t, toast, error } from './ui'
 import { parseRecords, exportFile } from './client'
 import { collect, connected } from './bridge'
+import { captureError } from './capture'
 import { requirements, reactionsOnly } from '../core/filters.ts'
 onUnmounted(() => control.value?.abort())
 const { event } = defineProps<{ event: Draw }>()
@@ -33,20 +34,7 @@ async function compare(ev?: Event) {
         )
   } catch (err) {
     if (!c.signal.aborted)
-      toast(
-        error(
-          [
-            'author',
-            'metadata',
-            'partial',
-            'emptySource',
-            'bridge',
-            'occupied',
-          ].includes((err as Error).message)
-            ? err
-            : Error(f ? 'records' : 'capture'),
-        ),
-      )
+      toast(error(Error(captureError(err, f ? 'records' : 'capture'))))
   } finally {
     control.value = undefined
   }
@@ -73,12 +61,15 @@ async function compare(ev?: Event) {
       t('此规则需要 JSON 附加字段 ', 'Additional JSON fields required ') +
       requirements(event.rules.filters).join(', ')
     }}</small>
-    <small v-if="event.rules.filters?.follow">{{
-      t(
-        '在线读取需登录原帖作者账号。其他人可导入独立取得的记录。',
-        'Only the author can check follows online. Other viewers can import records.',
-      )
-    }}</small>
+    <small
+      v-if="event.rules.filters?.follow && !event.rules.filters.followMode"
+      >{{
+        t(
+          '在线读取需登录原帖作者账号。其他人可导入独立取得的记录。',
+          'Only the author can check follows online. Other viewers can import records.',
+        )
+      }}</small
+    >
     <small v-if="reactionsOnly(event.rules.filters)"
       >{{
         t(

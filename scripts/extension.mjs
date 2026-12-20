@@ -36,7 +36,7 @@ writeFileSync(
     {
       manifest_version: 3,
       name: 'BiliFairDraw',
-      version: '0.2.0',
+      version: '0.2.1',
       description:
         'Collect Bilibili comments and interactions locally and independently verify draw results.',
       options_ui: { page: 'index.html', open_in_tab: true },

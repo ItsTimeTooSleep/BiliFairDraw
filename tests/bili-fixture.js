@@ -11,9 +11,21 @@ globalThis.fetch = async (input) => {
       ]),
       has_more: false,
     })
-  if (u.pathname.endsWith('/nav')) return payload({ mid: 42, isLogin: true })
+  if (u.pathname.endsWith('/nav'))
+    return payload({
+      mid: 42,
+      isLogin: true,
+      wbi_img: {
+        img_url: 'https://example.org/' + 'a'.repeat(32) + '.png',
+        sub_url: 'https://example.org/' + 'b'.repeat(32) + '.png',
+      },
+    })
   if (u.pathname.endsWith('/relation'))
-    return payload({ be_relation: { attribute: 2 } })
+    return payload({
+      be_relation: {
+        attribute: u.searchParams.get('mid') === '12' ? 0 : 2,
+      },
+    })
   if (u.pathname.endsWith('/detail'))
     return payload({
       item: {
@@ -24,8 +36,11 @@ globalThis.fetch = async (input) => {
         basic: { comment_type: 17, comment_id_str: '91919191919' },
       },
     })
-  if (u.pathname.endsWith('/view')) return payload({ aid: 123 })
-  const pn = Number(u.searchParams.get('pn'))
+  if (u.pathname.endsWith('/view'))
+    return payload({ aid: 123, owner: { mid: 42 } })
+  if (!u.pathname.endsWith('/reply/wbi/main') || !u.searchParams.has('w_rid'))
+    throw Error('Unexpected comment request')
+  const pn = u.searchParams.has('pagination_str') ? 2 : 1
   const replies = Array.from({ length: pn === 1 ? 20 : 1 }, (_, i) => {
     const n = (pn - 1) * 20 + i
     return {
@@ -40,5 +55,12 @@ globalThis.fetch = async (input) => {
       },
     }
   })
-  return payload({ page: { count: 21, num: pn }, replies })
+  return payload({
+    cursor: {
+      all_count: 21,
+      is_end: pn === 2,
+      pagination_reply: { next_offset: 'page2' },
+    },
+    replies,
+  })
 }

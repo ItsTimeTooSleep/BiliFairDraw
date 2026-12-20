@@ -13,6 +13,12 @@ import {
   Users,
   Eye,
   Link,
+  Ellipsis,
+  CalendarClock,
+  ChevronDown,
+  Puzzle,
+  ListChecks,
+  Fingerprint,
 } from 'lucide-vue-next'
 import { t, time, copy, run, busy, error, toast } from './ui'
 import { request, origin, exportFile, parseRecords } from './client'
@@ -24,15 +30,21 @@ import {
   verify,
   now,
   atRound,
+  timingOf,
   check,
   resolveDraw,
   downloadBeacon,
   hash,
   confirmAfter,
   ruleHistory,
+  recordFollow,
+  type FollowCheck,
 } from '../core/protocol.ts'
 import { collect, connected } from './bridge'
+import { captureError } from './capture'
 import { selectComments, requirements, reactionsOnly } from '../core/filters.ts'
+import Art from './Art.vue'
+import PaperDialog from './PaperDialog.vue'
 import InfoTip from './InfoTip.vue'
 import RuleSummary from './RuleSummary.vue'
 import PrizeSummary from './PrizeSummary.vue'
@@ -42,8 +54,8 @@ import AmendDraw from './AmendDraw.vue'
 import ExtensionHelp from './ExtensionHelp.vue'
 import Result from './Result.vue'
 import Compare from './Compare.vue'
+import { modeLabel, timingLabel, waitLabel } from './drawTiming'
 import Publications from './Publications.vue'
-import NoticeCheck from './NoticeCheck.vue'
 import { drawLocation } from './drawLinks'
 import { drawURL } from '../core/notices.ts'
 const { id, anchor, manage } = defineProps<{
@@ -51,6 +63,20 @@ const { id, anchor, manage } = defineProps<{
   anchor?: string
   manage: boolean
 }>()
+const actions = ref<HTMLElement>()
+const actionsButton = ref<HTMLButtonElement>()
+function positionActions() {
+  if (!actionsButton.value || !actions.value) return
+  const rect = actionsButton.value.getBoundingClientRect()
+  const menu = actions.value
+  menu.style.top = scrollY + rect.bottom + 5 + 'px'
+  menu.style.right = document.documentElement.clientWidth - rect.right + 'px'
+  menu.style.maxHeight = Math.max(132, innerHeight - rect.bottom - 16) + 'px'
+}
+
+const amendment = ref<InstanceType<typeof AmendDraw>>()
+const importer = ref<InstanceType<typeof PaperDialog>>()
+const prizes = ref<InstanceType<typeof PaperDialog>>()
 const installer = ref<InstanceType<typeof ExtensionHelp>>()
 const e = shallowRef<Draw>(),
   failure = ref(''),
@@ -62,6 +88,9 @@ const controller = shallowRef<AbortController>(),
   progress = ref(0)
 const key = localStorage.getItem('owner.' + id)
 const owner = manage ? key : null
+const reviewing = ref(false)
+const reviewError = ref('')
+const pendingReview = computed(() => !!e.value?.result?.review?.next)
 const requiredFields = computed(() => requirements(e.value?.rules.filters))
 const staged = ref(0),
   draft = shallowRef<Entry[]>([]),
@@ -110,7 +139,12 @@ const countdown = computed(() => {
     e.value?.round && e.value.snapshot
       ? Math.max(0, atRound(e.value.round) - current.value)
       : 0
-  return [Math.floor(remaining / 60), remaining % 60]
+  const hours = Math.floor(remaining / 3600)
+  return [
+    ...(hours ? [hours] : []),
+    Math.floor(remaining / 60) % 60,
+    remaining % 60,
+  ]
     .map((n) => String(n).padStart(2, '0'))
     .join(':')
 })
@@ -120,19 +154,21 @@ const upcoming = computed(
 const status = computed(() =>
   !e.value
     ? ''
-    : e.value.result
-      ? t('已开奖', 'Drawn')
-      : e.value.snapshot
-        ? t('名单已冻结', 'Frozen')
-        : delayed.value
-          ? t('确认已延期', 'Confirmation delayed')
-          : closing.value
-            ? t('正在截止', 'Closing')
-            : current.value <= e.value.rules.cutoff
-              ? upcoming.value
-                ? t('未开始', 'Upcoming')
-                : t('进行中', 'Open')
-              : t('等待提交名单', 'Awaiting list'),
+    : pendingReview.value
+      ? t('待核验关注', 'Awaiting follow checks')
+      : e.value.result
+        ? t('已开奖', 'Drawn')
+        : e.value.snapshot
+          ? t('名单已冻结', 'Frozen')
+          : delayed.value
+            ? t('确认已延期', 'Confirmation delayed')
+            : closing.value
+              ? t('正在截止', 'Closing')
+              : current.value <= e.value.rules.cutoff
+                ? upcoming.value
+                  ? t('未开始', 'Upcoming')
+                  : t('进行中', 'Open')
+                : t('等待提交名单', 'Awaiting list'),
 )
 
 const source = computed(
@@ -160,6 +196,23 @@ function sample() {
   ])
 }
 let loading = false
+function pinChecks(event: Draw) {
+  const checks = event.result?.review?.checks ?? []
+  const storageKey = 'checks.' + id
+  const saved = localStorage.getItem(storageKey)
+  if (saved) {
+    const { length, digest } = JSON.parse(saved)
+    check(
+      checks.length >= length && hash(checks.slice(0, length)) === digest,
+      'mismatch',
+    )
+  }
+  if (checks.length)
+    localStorage.setItem(
+      storageKey,
+      JSON.stringify({ length: checks.length, digest: hash(checks) }),
+    )
+}
 function acceptRules(event: Draw) {
   const stored = localStorage.getItem('rules.' + id)
   const hashes = event.rules.changes
@@ -180,6 +233,7 @@ function acceptRules(event: Draw) {
   failure.value = ''
 }
 async function load() {
+  if (reviewing.value) return
   if (loading || !id?.match(/^[0-9a-f]{64}$/)) {
     if (!loading) failure.value = error(Error('missing'))
     return
@@ -192,9 +246,11 @@ async function load() {
       const base = event.result
         ? structure(await verify(event))
         : await validate(event)
-      if (initial !== e.value) return
+      if (initial !== e.value || reviewing.value) return
       const saved = localStorage.getItem('pin.' + id)
       check(!saved || saved === hash(base))
+      check(event.id === id, 'mismatch')
+      pinChecks(event)
       acceptRules(event)
       if (event.snapshot && !saved)
         localStorage.setItem('pin.' + id, hash(base))
@@ -215,8 +271,9 @@ let lastRefresh = now()
 const watch = setInterval(() => {
   current.value = now()
   if (
-    current.value - lastRefresh >= (ready.value ? 5 : 20) &&
-    !e.value?.result &&
+    current.value - lastRefresh >= (ready.value ? 3 : 20) &&
+    (!e.value?.result || pendingReview.value) &&
+    !reviewing.value &&
     !busy.value &&
     !invalid.value
   ) {
@@ -224,7 +281,9 @@ const watch = setInterval(() => {
     load()
   }
 }, 1000)
+window.addEventListener('resize', positionActions)
 onUnmounted(() => {
+  window.removeEventListener('resize', positionActions)
   clearInterval(watch)
   controller.value?.abort()
 })
@@ -248,6 +307,7 @@ async function file(ev: Event) {
     f = el.files?.[0]
   el.value = ''
   if (!f) return
+  importer.value?.close()
   clear()
   try {
     check(f.size < 10500000)
@@ -274,24 +334,71 @@ async function grab() {
     )
     if (!c.signal.aborted) stage(entries, count, started)
   } catch (err) {
-    if (!c.signal.aborted)
-      toast(
-        error(
-          [
-            'metadata',
-            'author',
-            'emptySource',
-            'partial',
-            'bridge',
-            'occupied',
-            'records',
-          ].includes((err as Error).message)
-            ? err
-            : Error('capture'),
-        ),
-      )
+    if (!c.signal.aborted) toast(error(Error(captureError(err))))
   } finally {
     controller.value = undefined
+  }
+}
+async function reviewFollows() {
+  if (reviewing.value) {
+    controller.value?.abort()
+    return
+  }
+  if (!connected.value) return installer.value?.show()
+  if (!owner || !e.value || !pendingReview.value) return
+  const c = new AbortController()
+  controller.value = c
+  reviewing.value = true
+  reviewError.value = ''
+  try {
+    await collect(
+      e.value,
+      c.signal,
+      () => {},
+      async (uid, following) => {
+        const event = e.value!
+        const review = event.result?.review
+        check(
+          review?.next && uid === review.next && typeof following === 'boolean',
+          'mismatch',
+        )
+        c.signal.throwIfAborted()
+        const item = await request<FollowCheck>(
+          'events/' + id + '/checks',
+          {
+            rulesHash: event.rulesHash,
+            index: review.checks.length,
+            uid,
+            following,
+          },
+          owner,
+        )
+        check(item.uid === uid && item.following === following, 'mismatch')
+        const next = recordFollow(event, item)
+        pinChecks(next)
+        e.value = next
+        return item
+      },
+    )
+    check(!pendingReview.value, 'transfer')
+  } catch (err) {
+    if (!c.signal.aborted) {
+      const code = captureError(err, 'reviewPaused')
+      reviewError.value = error(
+        Error(
+          code === 'author'
+            ? 'reviewAuthor'
+            : code === 'metadata'
+              ? 'reviewPaused'
+              : code,
+        ),
+      )
+    }
+  } finally {
+    reviewing.value = false
+    controller.value = undefined
+    lastRefresh = now()
+    await load()
   }
 }
 function submit() {
@@ -342,25 +449,78 @@ function compute() {
         ><ChevronLeft />{{ t('活动大厅', 'Draws') }}</RouterLink
       >
       <div class="line">
-        <button
-          v-if="!owner || e.snapshot"
-          class="text"
-          @click="copy(drawURL(e, origin))"
-        >
+        <Publications v-if="owner" :event="e" :current="current" />
+        <button v-else class="text" @click="copy(drawURL(e, origin))">
           <Link />{{ t('复制活动链接', 'Copy draw link') }}
         </button>
-        <RouterLink v-if="key" class="text" :to="drawLocation(e, !owner)"
-          ><Eye />{{
-            owner
-              ? t('查看观众页', 'Audience view')
-              : t('返回管理页', 'Manage draw')
-          }}</RouterLink
+        <button
+          v-if="!key"
+          class="icon"
+          :title="t('刷新', 'Refresh')"
+          @click="load"
         >
-        <button class="icon" :title="t('刷新', 'Refresh')" @click="load">
           <RefreshCw />
         </button>
+        <button
+          v-else
+          class="icon"
+          :aria-label="t('更多操作', 'More actions')"
+          ref="actionsButton"
+          popovertarget="draw-actions"
+        >
+          <Ellipsis />
+        </button>
+        <div
+          v-if="key"
+          id="draw-actions"
+          ref="actions"
+          popover="auto"
+          class="actions"
+          @beforetoggle="positionActions"
+          @click.capture="actions?.hidePopover()"
+        >
+          <RouterLink :to="drawLocation(e, !owner)">
+            <Eye />{{
+              owner
+                ? t('查看观众页', 'Audience view')
+                : t('返回管理页', 'Manage draw')
+            }}
+          </RouterLink>
+          <template v-if="owner && !e.snapshot">
+            <button aria-haspopup="dialog" @click="amendment?.open('delay')">
+              <CalendarClock />{{ t('推迟名单确认', 'Postpone confirmation') }}
+            </button>
+            <button
+              aria-haspopup="dialog"
+              :disabled="e.rules.count + e.rules.reserves >= 1000"
+              @click="amendment?.open('bonus')"
+            >
+              <Gift />{{ t('追加奖品', 'Add prize') }}
+            </button>
+            <button aria-haspopup="dialog" @click="installer?.show()">
+              <Puzzle />{{
+                connected
+                  ? t('扩展已连接', 'Extension connected')
+                  : t('安装浏览器扩展', 'Get extension')
+              }}
+            </button>
+          </template>
+          <button @click="load">
+            <RefreshCw />{{ t('刷新活动', 'Refresh draw') }}
+          </button>
+        </div>
       </div>
     </div>
+    <template v-if="owner && !e.snapshot">
+      <AmendDraw
+        ref="amendment"
+        :key="e.rulesHash"
+        :event="e"
+        :owner="owner"
+        @updated="acceptRules"
+      />
+    </template>
+    <ExtensionHelp v-if="owner" ref="installer" hide-trigger />
     <div class="line headline">
       <h1>{{ e.rules.title }}</h1>
       <span class="tag">{{ status }}</span>
@@ -380,26 +540,73 @@ function compute() {
       }}<span v-if="e.rules.reserves"
         >· {{ t('候补', 'Reserves') }} {{ e.rules.reserves }}</span
       >
+      <button
+        v-if="e.rules.extraPrizes || e.rules.changes"
+        class="text"
+        aria-haspopup="dialog"
+        @click="prizes?.open()"
+      >
+        {{
+          e.rules.changes
+            ? t('奖项与变更', 'Prizes and updates') +
+              ' (' +
+              e.rules.changes.length +
+              ')'
+            : t('奖项明细', 'Prize details')
+        }}<ChevronDown />
+      </button>
       <a class="text" :href="source" target="_blank" rel="noopener noreferrer"
         >{{ t('打开原帖', 'Original post') }}<ExternalLink
       /></a>
     </div>
+    <PaperDialog
+      v-if="e.rules.extraPrizes || e.rules.changes"
+      ref="prizes"
+      :aria-label="t('奖项明细', 'Prize details')"
+    >
+      <h2>{{ t('奖项明细', 'Prize details') }}</h2>
+      <PrizeSummary :rules="e.rules" />
+      <ChangeHistory :event="e" />
+    </PaperDialog>
+    <div v-if="anchor && anchor !== e.rulesHash" class="warning earlier">
+      {{ t('此链接对应较早的规则。', 'This link points to earlier rules.') }}
+      <button class="text" @click="prizes?.open()">
+        {{ t('查看全部变更', 'View all updates') }}
+      </button>
+    </div>
     <div class="layout">
       <div class="stack">
-        <section
-          v-if="e.rules.extraPrizes || e.rules.changes"
-          class="panel body updates"
-        >
-          <PrizeSummary :rules="e.rules" compact />
-          <small v-if="anchor && anchor !== e.rulesHash">{{
-            t(
-              '此链接对应较早的规则，下方列出了全部变更。',
-              'This link points to earlier rules. All updates are listed below.',
-            )
-          }}</small>
-          <ChangeHistory :event="e" />
-        </section>
         <section v-if="e.result" class="panel body">
+          <div v-if="pendingReview && owner" class="review-action">
+            <h2>{{ t('随机排名已生成', 'Candidates ranked') }}</h2>
+            <p>
+              {{
+                t(
+                  '请在同一浏览器登录原帖作者账号，保持此页打开。按排名逐人核验并公开记录，暂停后可继续。',
+                  'Sign in as the author in this browser and keep this page open. Each check is published in order. You can pause and resume.',
+                )
+              }}
+            </p>
+            <p v-if="reviewError" class="warning" role="alert">
+              {{ reviewError }}
+            </p>
+            <button
+              class="primary"
+              :data-bfd-source="e.rules.source"
+              data-bfd-review
+              @click="reviewFollows"
+            >
+              {{
+                reviewing
+                  ? t('暂停核验', 'Pause checks')
+                  : !connected
+                    ? t('安装浏览器扩展', 'Get extension')
+                    : e.result.review?.checks.length
+                      ? t('继续核验关注', 'Resume checks')
+                      : t('开始核验关注', 'Check follows')
+              }}
+            </button>
+          </div>
           <Result :managing="!!owner" detail :event="e" />
         </section>
         <section class="panel body countdown" v-if="e.snapshot && !e.result">
@@ -408,7 +615,9 @@ function compute() {
               <Clock3 :size="20" />{{
                 ready
                   ? t('正在等待开奖结果', 'Waiting for results')
-                  : t('距离自动开奖', 'Time until the draw')
+                  : e.rules.filters?.followMode
+                    ? t('距离生成排名', 'Time until ranking')
+                    : t('距离自动开奖', 'Time until the draw')
               }}
             </h2>
             <strong v-if="!ready" role="timer">{{ countdown }}</strong>
@@ -416,30 +625,25 @@ function compute() {
           <p>
             {{ t('FreeTSA 时间戳已验证 · ', 'FreeTSA timestamp verified · ')
             }}{{
-              t(
-                '名单已锁定，建议在开奖前保存快照。',
-                'List locked. Save a snapshot before the draw.',
-              )
+              owner && !ready
+                ? t(
+                    '名单已锁定，建议在原帖置顶公示名单哈希和开奖轮次。不发布也会自动抽取。',
+                    'List locked. We recommend pinning the list hash and round on the original post. The draw proceeds either way.',
+                  )
+                : t(
+                    '名单已锁定，建议在开奖前保存快照。',
+                    'List locked. Save a snapshot before the draw.',
+                  )
             }}
           </p>
           <button
             class="primary"
-            v-if="ready"
+            v-if="ready && !e.rules.filters?.followMode"
             :disabled="busy"
             @click="compute"
           >
             {{ t('获取签名并在本机开奖', 'Fetch beacon and draw locally') }}
           </button>
-        </section>
-        <section v-if="owner && !e.result" class="panel body">
-          <Publications :event="e" :current="current" />
-          <AmendDraw
-            v-if="!e.snapshot"
-            :key="e.rulesHash"
-            :event="e"
-            :owner="owner"
-            @updated="acceptRules"
-          />
         </section>
         <section v-if="!owner" class="panel body audience">
           <RuleSummary :rules="e.rules" />
@@ -451,7 +655,6 @@ function compute() {
             rel="noopener noreferrer"
             >{{ t('去 B 站参与', 'Enter on Bilibili') }}<ExternalLink
           /></a>
-          <NoticeCheck v-if="!e.result" :event="e" />
           <Compare v-if="e.snapshot && !e.result" :event="e" />
           <p v-else-if="!e.snapshot && open && !delayed" class="muted">
             {{
@@ -462,101 +665,145 @@ function compute() {
             }}
           </p>
         </section>
-        <section v-if="owner && !e.snapshot" class="panel body collect">
-          <h2>
-            <Users :size="20" />{{
-              open || closing
-                ? t('核对参与名单', 'Review participants')
-                : t('预览参与名单', 'Preview participants')
-            }}<InfoTip :label="t('名单提交说明', 'About submission')">{{
-              open || closing
-                ? t(
-                    '获取名单后，请核对参与记录。确认后名单将公开且无法修改。',
-                    'Check the entries before confirming. The confirmed list is public and cannot be changed.',
-                  )
-                : t(
-                    '截止前可以预览。截止后请重新获取并核对，确认冻结后才会公开。',
-                    'Preview now and collect again after closing. Only confirmed lists are published.',
-                  )
-            }}</InfoTip>
-          </h2>
-          <div class="line tools-collect">
-            <button
-              class="primary"
-              :data-bfd-source="e.rules.source"
-              :disabled="busy || closing"
-              @click="controller ? controller.abort() : grab()"
-            >
-              {{
-                controller
-                  ? t('停止读取', 'Stop') + ' · ' + progress
-                  : t('获取参与名单', 'Get participants')
-              }}
-            </button>
-            <ExtensionHelp ref="installer" />
-          </div>
-          <details>
-            <summary>
-              {{ t('手动导入名单', 'Import records manually') }}
-            </summary>
-            <div class="line">
-              <label class="secondary upload" v-if="!controller"
-                ><Upload />{{ t('导入名单', 'Import list')
-                }}<input
-                  type="file"
-                  accept=".json,.csv"
-                  :disabled="busy || closing"
-                  @change="file" /></label
-              ><button class="text" @click="sample">
-                {{ t('格式示例', 'Example JSON') }}
-              </button>
-            </div>
-            <small>{{
-              requiredFields.length
-                ? t(
-                    '此规则需要 JSON 附加字段 ',
-                    'Additional JSON fields required ',
-                  ) + requiredFields.join(', ')
-                : t(
-                    'CSV 表头为 uid,id,time，时间使用 Unix 秒。',
-                    'CSV header uid,id,time with Unix seconds.',
-                  )
-            }}</small>
-            <small v-if="noComments">{{
-              t(
-                '纯互动名单的 id 填 UID，time 统一填截止秒，参考格式示例。',
-                'Use UID as id and the closing second as time.',
-              )
-            }}</small>
-          </details>
-          <p class="totals" v-if="staged">
-            {{ t('原始记录', 'Records') }} {{ rawCount }} ·
-            {{ t('入选', 'Eligible') }} {{ draft.length }} ·
-            {{ t('排除或合并', 'Excluded or merged') }}
-            {{ rawCount - draft.length }}
-          </p>
+        <section
+          v-if="(owner && !e.snapshot) || list.length"
+          class="panel body participants"
+          :class="{ collect: owner && !e.snapshot }"
+        >
+          <template v-if="owner && !e.snapshot">
+            <div class="collect-start" :class="{ populated: staged }">
+              <Art v-if="!staged" kind="draws" />
+              <h2>
+                <Users v-if="staged" :size="20" />{{
+                  open || closing
+                    ? t('核对参与名单', 'Review participants')
+                    : t('预览参与名单', 'Preview participants')
+                }}<InfoTip :label="t('名单提交说明', 'About submission')">{{
+                  open || closing
+                    ? t(
+                        '获取名单后，请核对参与记录。确认后名单将公开且无法修改。',
+                        'Check the entries before confirming. The confirmed list is public and cannot be changed.',
+                      )
+                    : t(
+                        '截止前可以预览。截止后请重新获取并核对，确认冻结后才会公开。',
+                        'Preview now and collect again after closing. Only confirmed lists are published.',
+                      )
+                }}</InfoTip>
+              </h2>
 
-          <p v-if="shortfall" class="warning">
-            {{
-              t(
-                `当前名单还差 ${shortfall} 条有效记录才能覆盖中奖和候补名额。`,
-                `The list needs ${shortfall} more eligible entries to cover winners and reserves.`,
-              )
-            }}
-          </p>
-          <p v-if="delayed" class="muted">
-            {{
-              t(
-                '参与截止时间不变。最早可确认名单的时间为 ',
-                'Entries close as planned. Confirm the list from ',
-              )
-            }}{{ time(confirmAfter(e.rules)) }}
-          </p>
-          <template v-if="draft.length">
-            <button class="text" @click="exportFile('entries', draft)">
-              <Download />{{ t('导出预览名单', 'Export preview') }}
-            </button>
-            <p class="warning" v-if="open && staged <= e.rules.cutoff">
+              <p v-if="!staged" class="muted">
+                {{
+                  controller
+                    ? t(
+                        '正在读取原帖的参与记录…',
+                        'Reading entries from the original post…',
+                      )
+                    : open || closing
+                      ? t(
+                          '参与已截止，请获取并核对最终名单。',
+                          'Entries have closed. Collect and review the final list.',
+                        )
+                      : t(
+                          '现在可以预览名单，参与截止后需重新获取。',
+                          'Preview the list now and collect it again after entries close.',
+                        )
+                }}
+              </p>
+              <div class="line collect-actions">
+                <button
+                  :class="staged ? 'text' : 'primary'"
+                  :data-bfd-source="e.rules.source"
+                  :disabled="busy || closing"
+                  @click="controller ? controller.abort() : grab()"
+                >
+                  <RefreshCw v-if="staged" />
+                  {{
+                    controller
+                      ? t('停止读取', 'Stop') + ' · ' + progress
+                      : staged
+                        ? t('重新获取', 'Collect again')
+                        : t('获取参与名单', 'Get participants')
+                  }}
+                </button>
+                <button
+                  v-if="!controller"
+                  class="text"
+                  aria-haspopup="dialog"
+                  :disabled="busy || closing"
+                  @click="importer?.open()"
+                >
+                  <Upload />{{ t('手动导入名单', 'Import records manually') }}
+                </button>
+              </div>
+            </div>
+            <PaperDialog
+              ref="importer"
+              :aria-label="t('手动导入名单', 'Import records manually')"
+              class="importer"
+            >
+              <h2>{{ t('手动导入名单', 'Import records manually') }}</h2>
+              <div class="line">
+                <label class="secondary upload" v-if="!controller"
+                  ><Upload />{{ t('导入名单', 'Import list')
+                  }}<input
+                    type="file"
+                    accept=".json,.csv"
+                    :disabled="busy || closing"
+                    @change="file" /></label
+                ><button class="text" @click="sample">
+                  {{ t('格式示例', 'Example JSON') }}
+                </button>
+              </div>
+              <small>{{
+                requiredFields.length
+                  ? t(
+                      '此规则需要 JSON 附加字段 ',
+                      'Additional JSON fields required ',
+                    ) + requiredFields.join(', ')
+                  : t(
+                      'CSV 表头为 uid,id,time，时间使用 Unix 秒。',
+                      'CSV header uid,id,time with Unix seconds.',
+                    )
+              }}</small>
+              <small v-if="noComments">{{
+                t(
+                  '纯互动名单的 id 填 UID，time 统一填截止秒，参考格式示例。',
+                  'Use UID as id and the closing second as time.',
+                )
+              }}</small>
+            </PaperDialog>
+            <p class="totals" v-if="staged">
+              {{ t('原始记录', 'Records') }} {{ rawCount }} ·
+              {{
+                e.rules.filters?.followMode
+                  ? t('候选', 'Candidates')
+                  : t('入选', 'Eligible')
+              }}
+              {{ draft.length }} ·
+              {{ t('排除或合并', 'Excluded or merged') }}
+              {{ rawCount - draft.length }}
+            </p>
+
+            <p v-if="shortfall" class="warning">
+              {{
+                t(
+                  `当前名单还差 ${shortfall} 条有效记录才能覆盖中奖和候补名额。`,
+                  `The list needs ${shortfall} more eligible entries to cover winners and reserves.`,
+                )
+              }}
+            </p>
+            <p v-if="delayed" class="muted">
+              {{
+                t(
+                  '参与截止时间不变。最早可确认名单的时间为 ',
+                  'Entries close as planned. Confirm the list from ',
+                )
+              }}{{ time(confirmAfter(e.rules)) }}
+            </p>
+            <p
+              class="warning"
+              v-if="draft.length && open && staged <= e.rules.cutoff"
+            >
               {{
                 t(
                   '这是截止前的预览。请在截止后重新获取名单。',
@@ -564,25 +811,90 @@ function compute() {
                 )
               }}
             </p>
-            <p class="muted" v-if="canSubmit">
+          </template>
+          <h2 v-if="e.snapshot">
+            <Users :size="20" />{{ t('公示名单', 'Public list') }} ·
+            {{ list.length }}
+            {{
+              e.rules.filters?.keep === 'all'
+                ? t('条', 'entries')
+                : t('人', 'people')
+            }}
+          </h2>
+          <template v-if="list.length">
+            <div class="line list-tools">
+              <div class="input">
+                <Search /><input
+                  v-model="q"
+                  :aria-label="t('搜索 UID', 'Search UID')"
+                  :placeholder="t('搜索 UID', 'Search UID')"
+                />
+              </div>
+              <button
+                v-if="!e.snapshot"
+                class="text"
+                @click="exportFile('entries', draft)"
+              >
+                <Download />{{ t('导出预览名单', 'Export preview') }}
+              </button>
+            </div>
+            <div class="records">
+              <div class="row">
+                <b>UID</b
+                ><b v-if="!noComments">{{ t('评论 ID', 'Comment ID') }}</b
+                ><b v-if="!noComments">{{ t('发布时间', 'Posted') }}</b>
+              </div>
+              <div
+                class="row"
+                v-for="item in matches.slice(0, limit)"
+                :key="item.id"
+              >
+                <span>{{ item.uid }}</span><span v-if="!noComments">{{
+                  item.id
+                }}</span
+                ><span v-if="!noComments">{{ time(item.time) }}</span>
+              </div>
+            </div>
+            <p v-if="!matches.length">{{ t('没有匹配记录', 'No matches') }}</p>
+            <button
+              class="text"
+              v-if="matches.length > limit"
+              @click="limit += 100"
+            >
+              {{ t('显示更多', 'More') }}
+            </button>
+          </template>
+          <div class="confirm" v-if="owner && canSubmit">
+            <p class="muted">
               {{
-                t(
-                  '确认后将锁定名单，约 10 分钟后自动开奖。仅向 FreeTSA 提交摘要以获取时间戳。',
-                  'Confirmation locks the list. Only a digest goes to FreeTSA. The draw runs about 10 minutes after timestamping.',
-                )
+                e.rules.filters?.followMode
+                  ? t(
+                      `确认后将锁定候选名单，约 ${waitLabel(e.rules)}后生成随机排名。请回到本页核验关注。`,
+                      `Confirmation locks the candidate list. Return in about ${waitLabel(e.rules)} to check follows in rank order.`,
+                    )
+                  : t(
+                      `确认后将锁定名单，约 ${waitLabel(e.rules)}后自动开奖。仅向 FreeTSA 提交摘要以获取时间戳。`,
+                      `Confirmation locks the list. Only a digest goes to FreeTSA. The draw runs about ${waitLabel(e.rules)} after timestamping.`,
+                    )
               }}
             </p>
-            <label class="check" v-if="canSubmit"
-              ><input type="checkbox" :disabled="busy" v-model="consent" />{{
-                t(
-                  '已核对名单与漏人情况，确认永久公开并冻结，提交后无法撤回。',
-                  'I checked for omissions and agree to publish this list permanently. This cannot be undone.',
-                )
-              }}</label
+            <label class="check"
+              ><input
+                type="checkbox"
+                required
+                :disabled="busy"
+                v-model="consent"
+              /><span
+                >{{
+                  t(
+                    '已核对名单与漏人情况，确认永久公开并冻结，提交后无法撤回。',
+                    'I checked for omissions and agree to publish this list permanently. This cannot be undone.',
+                  )
+                }}<em>*</em></span
+              ></label
             >
             <button
               class="primary"
-              v-if="canSubmit"
               :disabled="!consent || busy"
               @click="submit"
             >
@@ -592,57 +904,10 @@ function compute() {
                   : t('确认名单并开始开奖', 'Confirm list and start draw')
               }}
             </button>
-          </template>
-        </section>
-        <section class="panel body participants" v-if="list.length">
-          <h2>
-            <Users :size="20" />
-            {{
-              e.snapshot
-                ? t('公示名单', 'Public list')
-                : t('名单预览', 'List preview')
-            }}
-            · {{ list.length }}
-            {{
-              e.rules.filters?.keep === 'all'
-                ? t('条', 'entries')
-                : t('人', 'people')
-            }}
-          </h2>
-          <div class="input">
-            <Search /><input
-              v-model="q"
-              :placeholder="t('搜索 UID', 'Search UID')"
-            />
           </div>
-          <div class="records">
-            <div class="row">
-              <b>UID</b
-              ><b v-if="!noComments">{{ t('评论 ID', 'Comment ID') }}</b
-              ><b v-if="!noComments">{{ t('发布时间', 'Posted') }}</b>
-            </div>
-            <div
-              class="row"
-              v-for="item in matches.slice(0, limit)"
-              :key="item.id"
-            >
-              <span>{{ item.uid }}</span><span v-if="!noComments">{{
-                item.id
-              }}</span
-              ><span v-if="!noComments">{{ time(item.time) }}</span>
-            </div>
-          </div>
-          <p v-if="!matches.length">{{ t('没有匹配记录', 'No matches') }}</p>
-          <button
-            class="text"
-            v-if="matches.length > limit"
-            @click="limit += 100"
-          >
-            {{ t('显示更多', 'More') }}
-          </button>
         </section>
       </div>
-      <aside class="panel body meta">
+      <aside class="meta">
         <h2>
           <Clock3 :size="20" />{{ t('活动时间', 'Schedule')
           }}<InfoTip :label="t('时间说明', 'Time information')">{{
@@ -663,7 +928,12 @@ function compute() {
                 e.snapshot?.at ?? (delayed ? confirmAfter(e.rules) : undefined),
               ],
               [
-                t('自动开奖', 'Automatic draw'),
+                (e.rules.filters?.followMode
+                  ? t('生成排名 · ', 'Ranking · ')
+                  : '') +
+                  (e.round
+                    ? timingLabel(e.rules)
+                    : modeLabel(timingOf(e.rules).mode)),
                 e.round ? atRound(e.round) : undefined,
               ],
             ] as const"
@@ -679,18 +949,26 @@ function compute() {
                 : i === 1
                   ? t('截止后由主办方确认', 'By the host after closing')
                   : t(
-                      '确认名单后约 10 分钟',
-                      'About 10 minutes after confirmation',
+                      `确认名单后约 ${waitLabel(e.rules)}`,
+                      `About ${waitLabel(e.rules)} after confirmation`,
                     )
             }}</time>
           </li>
         </ol>
-        <p class="muted">
-          {{ t('活动创建时间', 'Draw created') }} · {{ time(e.registered) }}
-        </p>
-        <RuleSummary v-if="owner" :rules="e.rules" />
+        <details v-if="owner">
+          <summary>
+            <ListChecks />{{ t('参与规则', 'Eligibility') }}<ChevronDown />
+          </summary>
+          <RuleSummary :rules="e.rules" compact />
+        </details>
         <details class="evidence">
-          <summary>{{ t('核验信息', 'Evidence') }}</summary>
+          <summary>
+            <Fingerprint />{{ t('核验信息', 'Evidence') }}<ChevronDown />
+          </summary>
+          <small
+            >{{ t('活动创建时间', 'Draw created') }} ·
+            {{ time(e.registered) }}</small
+          >
           <template
             v-for="[label, value] of [
               [
@@ -730,6 +1008,15 @@ function compute() {
 </template>
 
 <style scoped>
+.review-action {
+  margin-bottom: 20px;
+  padding-bottom: 20px;
+  border-bottom: 1px dashed var(--border);
+}
+.review-action p {
+  margin: 12px 0;
+  font-size: 14px;
+}
 .countdown strong {
   font-size: 32px;
   color: var(--a);
@@ -747,7 +1034,53 @@ function compute() {
   padding-top: 22px;
 }
 .crumb .line {
-  gap: 20px;
+  gap: 14px;
+}
+.crumb .icon {
+  width: 44px;
+  height: 44px;
+}
+.crumb .icon[popovertarget] {
+  transform: none;
+}
+.crumb .icon:has(+ :popover-open) {
+  background: var(--wash);
+  color: var(--a);
+}
+.actions {
+  padding: 6px;
+  border: 1px solid var(--edge);
+  border-radius: 15px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 8px 28px #32191624;
+  position: absolute;
+  inset: auto;
+  margin: 0;
+  max-width: calc(100vw - 36px);
+  overflow-y: auto;
+}
+.actions :is(a, button) {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 8px 14px;
+  min-height: 44px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 550;
+}
+.actions :is(a, button):hover {
+  background: var(--wash);
+}
+.actions svg {
+  width: 17px;
+  color: var(--a);
+}
+.earlier {
+  margin-bottom: 20px;
+  flex-wrap: wrap;
 }
 .headline {
   margin: 12px 0 10px;
@@ -781,10 +1114,86 @@ function compute() {
 .detail .body {
   padding: 24px 27px;
 }
-.collect details,
-.evidence {
+.collect-start {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.collect-start:not(.populated) {
+  min-height: 350px;
+  justify-content: center;
+  flex-direction: column;
+  text-align: center;
+}
+.collect-start:not(.populated) h2 {
+  justify-content: center;
+  font-size: 22px;
+}
+.collect-start .art {
+  width: min(242px, 100%);
+  height: auto;
+  position: static;
+  margin-bottom: 10px;
+}
+.collect-actions {
+  gap: 4px 20px;
+}
+.collect-start:not(.populated) .collect-actions {
+  margin-top: 15px;
+  flex-direction: column;
+}
+.collect-actions .primary {
+  min-width: 175px;
+}
+.collect-actions .text,
+.list-tools .text {
+  min-height: 44px;
+}
+.importer h2 {
+  padding-right: 42px;
+}
+.importer .line {
+  margin: 22px 0 16px;
+}
+.importer small {
+  display: block;
+}
+.confirm {
+  margin-top: 22px;
+}
+.meta {
+  padding: 12px 20px;
+  min-width: 0;
+}
+.meta details {
+  margin: 0;
   font-size: 14px;
-  margin-bottom: 0;
+  border-top: 1px solid var(--border);
+}
+.meta summary {
+  display: flex;
+  align-items: center;
+  min-height: 50px;
+  gap: 10px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.meta summary:hover {
+  color: var(--a);
+}
+.meta summary svg {
+  width: 18px;
+  color: var(--a);
+}
+.meta summary svg:last-child {
+  margin-left: auto;
+  color: var(--muted);
+  transition: transform 0.2s;
+}
+.meta details[open] summary svg:last-child {
+  transform: rotate(180deg);
 }
 .totals {
   font-size: 14px;
@@ -847,25 +1256,31 @@ time {
 }
 .qualify {
   margin: 0;
-  padding: 18px 0;
+  padding: 0 0 18px;
   background: none;
-  border-radius: 0;
-  border-top: 1px solid var(--border);
   overflow-wrap: anywhere;
 }
-.audience .qualify {
-  padding-top: 0;
-  border: 0;
+.evidence code:last-child {
+  padding-bottom: 14px;
 }
-.evidence {
-  border-top: 1px solid var(--border);
-  padding-top: 17px;
-  margin-top: 0;
-}
-.participants .input {
+.list-tools {
   margin: 17px 0 4px;
 }
+.list-tools .input {
+  flex: 1 1 160px;
+  min-width: 0;
+  margin: 0;
+}
+@media (min-width: 861px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) clamp(270px, 26vw, 330px);
+    gap: clamp(20px, 3vw, 48px);
+  }
+}
 @media (max-width: 860px) {
+  .meta {
+    padding: 12px 10px;
+  }
   .meta ol {
     display: flex;
     gap: 12px;
@@ -884,9 +1299,18 @@ time {
   }
 }
 @media (max-width: 570px) {
+  .collect-start:not(.populated) {
+    min-height: 300px;
+  }
+  .collect-start .art {
+    width: 190px;
+  }
+  .collect-start:not(.populated) h2 {
+    font-size: 19px;
+  }
   .participants .row {
     display: grid;
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 5px;
   }
   .participants .row:first-child {

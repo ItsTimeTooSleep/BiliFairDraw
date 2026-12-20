@@ -26,10 +26,15 @@ export function notices(event: Event, origin: string, en = false) {
   const post = shareText(event, origin, en)
   if (!snapshot) return { post, comment: '' }
   const beacon = 'drand quicknet #' + round
-  const draw = t('自动开奖  ', 'Draw  ') + date(atRound(round))
+  const draw =
+    (r.filters?.followMode
+      ? t('生成排名后核验关注  ', 'Rank, then check follows  ')
+      : t('自动开奖  ', 'Draw  ')) + date(atRound(round))
   const comment = [
     t('📌 名单已冻结 · ', '📌 List frozen · ') + r.title,
-    t('有效参与人数 ', 'Eligible UIDs ') +
+    (r.filters?.followMode
+      ? t('候选人数 ', 'Candidate UIDs ')
+      : t('有效参与人数 ', 'Eligible UIDs ')) +
       new Set(snapshot.entries.map((x) => x.uid)).size +
       (r.filters?.keep === 'all'
         ? t(' · 有效评论 ', ' · Entries ') + snapshot.entries.length

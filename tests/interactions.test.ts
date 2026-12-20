@@ -144,7 +144,14 @@ test('extension loads nested pages, joins reactions and checks the author-facing
           },
         }
       : path.endsWith('/nav')
-        ? { mid: me, isLogin: true }
+        ? {
+            mid: me,
+            isLogin: true,
+            wbi_img: {
+              img_url: 'https://example.org/' + 'a'.repeat(32) + '.png',
+              sub_url: 'https://example.org/' + 'b'.repeat(32) + '.png',
+            },
+          }
         : path.endsWith('/reaction')
           ? {
               items: [
@@ -163,7 +170,7 @@ test('extension loads nested pages, joins reactions and checks the author-facing
                   ],
                 }
               : {
-                  page: { num: 1, count: 1 },
+                  cursor: { is_end: true, all_count: 2 },
                   replies: [
                     { mid: 5, rpid: 12, rcount: 1, ctime: e.rules.cutoff },
                   ],
@@ -175,7 +182,7 @@ test('extension loads nested pages, joins reactions and checks the author-facing
     { uid: '7', id: '16', time: e.rules.cutoff },
   ])
   replyCount = 2
-  await assert.rejects(collect(), /partial/)
+  await assert.rejects(collect(), /partialReplies/)
   f.scope = 'none'
   attribute = 0
   assert.deepEqual(selectComments(await collect(), rules), [])
@@ -187,5 +194,5 @@ test('extension loads nested pages, joins reactions and checks the author-facing
   await assert.rejects(collect(), /author/)
   me = 91
   expected = 3
-  await assert.rejects(collect(), /partial/)
+  await assert.rejects(collect(), /partialReactions/)
 })

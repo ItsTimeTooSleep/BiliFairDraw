@@ -31,6 +31,7 @@ function sourceArchive() {
     'tests/freetsa.b64',
     'tests/quicknet.json',
     'tests/each.json',
+    'tests/review.json',
     'core/demo.json',
   ]
   for (const dir of [

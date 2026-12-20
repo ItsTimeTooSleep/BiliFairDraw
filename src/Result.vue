@@ -2,11 +2,11 @@
 import { ref, computed } from 'vue'
 import { reactionsOnly } from '../core/filters'
 import RuleSummary from './RuleSummary.vue'
+import { timingLabel } from './drawTiming'
 import PrizeSummary from './PrizeSummary.vue'
 import ChangeHistory from './ChangeHistory.vue'
 import { prizeTitle, prizeSummary } from './prizes'
 import Compare from './Compare.vue'
-import NoticeCheck from './NoticeCheck.vue'
 import {
   CheckCircle2,
   Download,
@@ -25,6 +25,24 @@ const props = defineProps<{
   detail?: boolean
 }>()
 const q = ref('')
+const review = computed(() => props.event.result?.review)
+const shown = ref(20)
+const decisions = computed(
+  () => new Map(review.value?.checks.map((item) => [item.uid, item])),
+)
+const history = computed(() => {
+  const rows = []
+  let passed = 0
+  const { count, reserves } = props.event.rules
+  for (const [i, uid] of (review.value?.order ?? []).entries()) {
+    if (passed >= count + reserves) break
+    const item = decisions.value.get(uid)
+    if (!item) break
+    if (item.following) passed++
+    rows.push({ ...item, rank: i + 1, place: item.following ? passed : 0 })
+  }
+  return rows
+})
 const awards = computed(() => {
   const groups = prizeGroups(props.event.rules)
   if (groups.length === 1 && !groups[0].name) return []
@@ -38,6 +56,27 @@ const status = computed(() => {
   const { result, rules, snapshot } = props.event
   const entries = snapshot!.entries.filter((x) => x.uid === uid)
   if (!entries.length) return t('未在名单中找到', 'Not listed')
+  if (review.value) {
+    const candidate = review.value.order.indexOf(uid) + 1
+    const decision = decisions.value.get(uid)
+    const prefix = t('随机排名 #', 'Random rank #') + candidate + ' · '
+    if (decision && !decision.following)
+      return (
+        prefix +
+        t('主办方报告未关注，已跳过', 'Skipped, reported as not following')
+      )
+    if (review.value.next)
+      return (
+        prefix +
+        (decision
+          ? t('已通过，等待核验结束', 'Passed, awaiting completion')
+          : t('尚未核验', 'Not checked yet'))
+      )
+    if (!decision)
+      return (
+        prefix + t('名额已满，未核验', 'All places filled before this rank')
+      )
+  }
   const ranks = result!.ranking.flatMap((id, i) =>
     id !== uid
       ? []
@@ -60,10 +99,15 @@ const status = computed(() => {
   <div class="result" v-if="event.result && event.snapshot">
     <div class="success">
       <CheckCircle2 />{{
-        t(
-          '本机已验证签名、名单哈希和中奖排名',
-          'Signature, list hash and ranking verified on this device',
-        )
+        review
+          ? t(
+              '已复算随机排名和递补顺序',
+              'Random order and substitutions verified',
+            )
+          : t(
+              '本机已验证签名、名单哈希和中奖排名',
+              'Signature, list hash and ranking verified on this device',
+            )
       }}
     </div>
     <p class="muted">
@@ -84,37 +128,111 @@ const status = computed(() => {
       }}
     </div>
     <template v-if="!detail">
+      <p class="muted">{{ timingLabel(event.rules) }}</p>
       <PrizeSummary :rules="event.rules" />
       <ChangeHistory :event="event" />
       <RuleSummary :rules="event.rules" />
     </template>
-    <NoticeCheck v-if="!managing" :event="event" />
-    <div class="line spread">
-      <h2><Trophy />{{ t('中奖名单', 'Winners') }}</h2>
-      <button
-        class="text"
-        @click="
-          copy(event.result.ranking.slice(0, event.rules.count).join('\n'))
+    <slot name="notice" />
+    <section v-if="review" class="review">
+      <h3>
+        {{
+          review.next
+            ? t('等待主办方核验关注', 'Awaiting host follow checks')
+            : t('关注核验已结束', 'Follow checks complete')
+        }}
+      </h3>
+      <p role="status">
+        {{
+          t('已核验 ', 'Checked ') +
+          review.checks.length +
+          t(' 人 · 通过 ', ' UIDs · Qualified ') +
+          event.result.ranking.length +
+          ' / ' +
+          (event.rules.count + event.rules.reserves)
+        }}
+      </p>
+      <small v-if="review.next"
+        >{{ t('下一位 ', 'Next ') }}#{{ history.length + 1 }} · UID
+        {{ review.next }}</small
+      >
+      <small
+        v-else-if="
+          event.result.ranking.length < event.rules.count + event.rules.reserves
         "
       >
-        <ClipboardCopy />{{ t('复制 UID', 'Copy UIDs') }}
-      </button>
-    </div>
-    <div class="winners">
-      <div
-        v-for="(uid, i) in event.result.ranking"
-        :key="i"
-        :style="{ '--delay': Math.min(i, 10) * 60 + 'ms' }"
-        :class="{ reserve: i >= event.rules.count }"
-      >
-        <span>{{
-          i < event.rules.count
-            ? '#' + (i + 1)
-            : t('候补 ', 'Reserve ') + (i - event.rules.count + 1)
-        }}</span>
-        UID {{ uid }}{{ award(i) }}
+        {{
+          t(
+            '已核验全部候选人，其余名额空缺。',
+            'All candidates checked. Remaining places are unfilled.',
+          )
+        }}
+      </small>
+      <p class="muted">
+        {{
+          t(
+            '关注状态由主办方报告，时间为服务器记录时间。公开证明无法验证实际关注关系。',
+            'The host reports follow status. Times show when the server recorded each report. The proof cannot verify the follow itself.',
+          )
+        }}
+      </p>
+      <details v-if="history.length">
+        <summary>
+          {{ t('查看核验与递补记录', 'View checks and substitutions') }}
+        </summary>
+        <div
+          v-for="row in history.slice(0, shown)"
+          :key="row.rank"
+          class="record"
+        >
+          <b>#{{ row.rank }} · UID {{ row.uid }}</b>
+          <span>{{
+            !row.following
+              ? t('未关注，跳过', 'Not following, skipped')
+              : row.place <= event.rules.count
+                ? t('通过 · 名额 #', 'Passed · Place #') + row.place
+                : t('通过 · 候补 #', 'Passed · Reserve #') +
+                  (row.place - event.rules.count)
+          }}</span>
+          <small>{{ time(row.at) }}</small>
+        </div>
+        <button v-if="shown < history.length" class="text" @click="shown += 50">
+          {{ t('显示更多', 'Show more') }}
+        </button>
+      </details>
+    </section>
+    <template v-if="!review?.next">
+      <div class="line spread">
+        <h2><Trophy />{{ t('中奖名单', 'Winners') }}</h2>
+        <button
+          class="text"
+          v-if="event.result.ranking.length"
+          @click="
+            copy(event.result.ranking.slice(0, event.rules.count).join('\n'))
+          "
+        >
+          <ClipboardCopy />{{ t('复制 UID', 'Copy UIDs') }}
+        </button>
       </div>
-    </div>
+      <p v-if="!event.result.ranking.length">
+        {{ t('无人符合关注条件。', 'No candidates passed the follow check.') }}
+      </p>
+      <div class="winners">
+        <div
+          v-for="(uid, i) in event.result.ranking"
+          :key="i"
+          :style="{ '--delay': Math.min(i, 10) * 60 + 'ms' }"
+          :class="{ reserve: i >= event.rules.count }"
+        >
+          <span>{{
+            i < event.rules.count
+              ? '#' + (i + 1)
+              : t('候补 ', 'Reserve ') + (i - event.rules.count + 1)
+          }}</span>
+          UID {{ uid }}{{ award(i) }}
+        </div>
+      </div>
+    </template>
     <div class="input">
       <Search /><input
         :placeholder="
@@ -152,3 +270,25 @@ const status = computed(() => {
     </button>
   </div>
 </template>
+<style scoped>
+.review {
+  background: var(--wash);
+  padding: 16px;
+  border-radius: 12px;
+  margin: 18px 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.review p {
+  margin: 8px 0;
+}
+.record {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+</style>

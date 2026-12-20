@@ -268,6 +268,7 @@ dialog {
   min-width: 0;
 }
 .steps {
+  --connector-duration: 0.36s;
   padding: 23px 9%;
   background: var(--minor);
   gap: 18px;
@@ -401,13 +402,9 @@ input:not([type='checkbox']):focus {
 input::placeholder {
   color: var(--faint);
 }
-.prizes,
 .two {
   display: grid;
   gap: 18px;
-  grid-template-columns: 1fr 132px 132px;
-}
-.two {
   grid-template-columns: 1fr 1fr;
 }
 .two input {
@@ -944,10 +941,6 @@ dialog .warning {
     grid-template-columns: minmax(0, 1fr) 300px;
     gap: 16px;
   }
-  .prizes {
-    grid-template-columns: 1fr 104px 104px;
-  }
-  .prizes,
   .two {
     gap: 12px;
   }
@@ -1104,13 +1097,6 @@ dialog .warning {
     height: 22px;
     font-size: 12px;
   }
-  .prizes {
-    grid-template-columns: 1fr 1fr;
-    row-gap: 0;
-  }
-  .prizes label:first-child {
-    grid-column: 1/-1;
-  }
   .two {
     grid-template-columns: 1fr;
     gap: 0;
@@ -1206,10 +1192,15 @@ details > .text {
 details {
   margin: 16px 0;
 }
-input[type='datetime-local']::-webkit-calendar-picker-indicator {
-  margin-left: auto;
-  opacity: 0.6;
-  cursor: pointer;
+.field-error {
+  display: block;
+  color: var(--a);
+  line-height: 1.5;
+  margin-top: 6px;
+}
+.input:has([aria-invalid='true']),
+input:not([type='checkbox'])[aria-invalid='true'] {
+  border-color: var(--a);
 }
 
 .notice-check {
@@ -1220,52 +1211,8 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator {
   border-radius: 14px;
   min-width: 0;
 }
-.announcements details,
 .notice-check label {
   margin: 0;
-}
-.announcements .local {
-  display: block;
-  font-size: 12px;
-  margin: 8px 0 0;
-  color: var(--warn);
-}
-.notice-step {
-  padding: 15px 0;
-  border-bottom: 1px solid var(--border);
-}
-.notice-step b {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 7px;
-  font-size: 14px;
-}
-.notice-step b > svg {
-  width: 18px;
-  color: var(--a);
-}
-.notice-step small {
-  display: block;
-  margin: 7px 0;
-}
-.notice-step summary {
-  width: fit-content;
-  font-size: 13px;
-}
-.notice-step pre {
-  font-family: inherit;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  user-select: all;
-  line-height: 1.85;
-  font-size: 14px;
-  background: var(--minor);
-  padding: 18px;
-  border-radius: 10px;
-}
-.notice-step .secondary {
-  min-height: 38px;
 }
 .notice-check summary {
   font-weight: 600;
@@ -1324,9 +1271,6 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator {
     display: none;
   }
 }
-.tools-collect {
-  margin: 15px 0;
-}
 
 .wizard {
   --direction: -1;
@@ -1339,8 +1283,14 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator {
 .steps div {
   transition:
     color 0.24s,
-    background 0.25s,
+    font-weight 0.24s,
+    border-color 0.25s,
+    background-color 0.25s,
     box-shadow 0.25s;
+}
+.steps i.filled + .current,
+.steps i.filled + .current span {
+  transition-delay: var(--connector-duration);
 }
 .steps i:after {
   content: '';
@@ -1349,7 +1299,7 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator {
   background: var(--brand);
   transform-origin: left;
   transform: scaleX(0);
-  transition: transform 0.36s;
+  transition: transform var(--connector-duration);
 }
 .steps i.filled:after {
   transform: scaleX(1);

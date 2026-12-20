@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
 import { drawLocation } from './drawLinks'
-import { computed, ref, reactive, watch } from 'vue'
+import { computed, ref, reactive, watch, nextTick, toRef } from 'vue'
 import {
   TvMinimal,
   Gift,
@@ -27,13 +27,21 @@ import {
   type Event,
   type CreateRules,
   type Prize,
+  type DrawMode,
 } from '../core/protocol.ts'
+import { defaults, reactionsOnly, type Filters } from '../core/filters.ts'
+import DrawTimingField from './DrawTimingField.vue'
 import {
-  defaults,
-  reactionsOnly,
-  needsReactions,
-  type Filters,
-} from '../core/filters.ts'
+  preset,
+  totalSeconds,
+  timingLabel,
+  waitLabel,
+  type Duration,
+} from './drawTiming'
+import DateTimeField from './DateTimeField.vue'
+import InfoTip from './InfoTip.vue'
+import { endOfDay, parseMinute } from './localMinute'
+import { drawErrors, ruleErrors, type FieldErrors } from './formErrors'
 import RulesForm from './RulesForm.vue'
 import RuleSummary from './RuleSummary.vue'
 import PrizeSummary from './PrizeSummary.vue'
@@ -59,7 +67,10 @@ const form = reactive({
   extraPrizes: [],
   count: 1,
   reserves: 0,
+  start: options.value.start ? local(options.value.start) : '',
   cutoff: null,
+  mode: 'quick',
+  waits: { quick: preset('quick'), notice: preset('notice') },
   ...JSON.parse(sessionStorage.draft || '{}'),
 }) as {
   title: string
@@ -68,13 +79,16 @@ const form = reactive({
   extraPrizes: Prize[]
   count: number
   reserves: number
+  start: string
   cutoff: string | null
+  mode: DrawMode
+  waits: Record<DrawMode, Duration>
 }
 watch(form, () => (sessionStorage.draft = JSON.stringify(form)))
 let lastCustom = ''
 function chooseCutoff(custom: boolean) {
   if (form.cutoff) lastCustom = form.cutoff
-  form.cutoff = custom ? lastCustom || local(now() + 86400) : null
+  form.cutoff = custom ? lastCustom || endOfDay(now(), 1) : null
 }
 const configured = computed(() => {
   const f = options.value
@@ -85,19 +99,28 @@ const configured = computed(() => {
       like: f.like,
       repost: f.repost,
       follow: f.follow,
+      ...(f.followMode ? { followMode: f.followMode } : {}),
       exclude: f.exclude,
     }
-  if (JSON.stringify(f) === JSON.stringify(defaults)) return undefined
-  return { ...f, keyword: f.keyword.trim(), blocked: f.blocked.trim() }
+  if (!form.start && JSON.stringify(f) === JSON.stringify(defaults))
+    return undefined
+  return {
+    ...f,
+    start: form.start ? parseMinute(form.start) || NaN : 0,
+    keyword: f.keyword.trim(),
+    blocked: f.blocked.trim(),
+  }
 })
-const groups = computed(() => [
-  { name: form.prize.trim(), count: Number(form.count) },
-  ...form.extraPrizes.map((p) => ({
-    name: p.name.trim(),
-    count: Number(p.count),
-  })),
-])
+const firstPrize = reactive({
+  name: toRef(form, 'prize'),
+  count: toRef(form, 'count'),
+})
+const prizes = computed(() => [firstPrize, ...form.extraPrizes])
+const groups = computed(() =>
+  prizes.value.map((p) => ({ name: p.name.trim(), count: Number(p.count) })),
+)
 const rules = computed<CreateRules>(() => ({
+  timing: { mode: form.mode, seconds: totalSeconds(form.waits[form.mode]) },
   count: groups.value.reduce((sum, p) => sum + p.count, 0),
   ...(form.extraPrizes.length ? { extraPrizes: groups.value.slice(1) } : {}),
   reserves: form.reserves,
@@ -105,15 +128,39 @@ const rules = computed<CreateRules>(() => ({
   title: form.title.trim(),
   source: sourceOf(form.source),
   prize: form.prize.trim(),
-  cutoff: form.cutoff === null ? 'now' : Date.parse(form.cutoff) / 1000,
+  cutoff: form.cutoff === null ? 'now' : parseMinute(form.cutoff),
 }))
 const review = computed(() => registerDraw(rules.value).rules)
+const setup = ref<HTMLFormElement>()
+const filters = ref<InstanceType<typeof RulesForm>>()
+const checkedAt = ref(0)
+const errors = computed<FieldErrors>(() =>
+  checkedAt.value ? drawErrors(rules.value, groups.value) : {},
+)
+const filterErrors = computed<FieldErrors>(() =>
+  checkedAt.value && configured.value
+    ? ruleErrors(
+        configured.value,
+        rules.value.source.startsWith('BV'),
+        rules.value.cutoff,
+        checkedAt.value,
+      )
+    : {},
+)
 function next() {
   run(async () => {
-    if (reactionsOnly(options.value) && !needsReactions(options.value))
-      throw Error('actions')
-    if (rules.value.source.startsWith('BV') && needsReactions(options.value))
-      throw Error('video')
+    checkedAt.value = now()
+    const invalidRules = Object.keys(filterErrors.value).length > 0
+    if (invalidRules || Object.keys(errors.value).length) {
+      if (invalidRules) filters.value?.expand()
+      await nextTick()
+      const first = setup.value?.querySelector<HTMLElement>(
+        '[aria-invalid="true"]',
+      )
+      first?.focus({ preventScroll: true })
+      first?.scrollIntoView({ block: 'center' })
+      return
+    }
     registerDraw(rules.value)
     step.value = 2
     window.scrollTo({ top: 0 })
@@ -166,7 +213,14 @@ async function submit() {
         >
       </div>
       <Transition name="step" mode="out-in">
-        <form v-if="step === 1" key="setup" class="body" @submit.prevent="next">
+        <form
+          v-if="step === 1"
+          key="setup"
+          ref="setup"
+          novalidate
+          class="body"
+          @submit.prevent="next"
+        >
           <h2>
             <span class="symbol"><Ticket /></span
             >{{ t('活动信息', 'Draw details') }}
@@ -176,81 +230,97 @@ async function submit() {
             <div class="input">
               <TvMinimal /><input
                 v-model="form.source"
+                :aria-invalid="!!errors.source"
+                :aria-describedby="errors.source ? 'source-error' : undefined"
                 required
                 maxlength="500"
                 :placeholder="
                   t('粘贴动态链接、视频链接或 BV 号', 'Paste a URL or BV ID')
                 "
-              /></div
-          ></label>
+              />
+            </div>
+            <small v-if="errors.source" id="source-error" class="field-error">{{
+              errors.source
+            }}</small>
+          </label>
           <label
             >{{ t('活动名称', 'Draw title') }}<em>*</em>
             <div class="input">
               <input
                 required
                 v-model="form.title"
+                :aria-invalid="!!errors.title"
+                :aria-describedby="errors.title ? 'title-error' : undefined"
                 maxlength="60"
                 :placeholder="
                   t('例如，十万粉丝感谢祭', 'e.g. 100K subscriber giveaway')
                 "
               /><small>{{ form.title.length }} / 60</small>
-            </div></label
+            </div>
+            <small v-if="errors.title" id="title-error" class="field-error">{{
+              errors.title
+            }}</small>
+          </label>
+          <div
+            class="prizes"
+            :class="{ extra: i > 0 }"
+            v-for="(p, i) of prizes"
+            :key="i"
           >
-          <div class="prizes">
-            <label
-              >{{ t('奖品名称', 'Prize') }}
-              <small>{{ t('选填', 'Optional') }}</small>
+            <div class="prize-name">
+              <label :for="'prize-' + i">
+                {{
+                  i ? t('奖项 ', 'Prize ') + (i + 1) : t('奖品名称', 'Prize')
+                }}
+                <small>{{ t('选填', 'Optional') }}</small>
+              </label>
+              <button
+                v-if="i"
+                type="button"
+                class="text remove"
+                :aria-label="t('移除奖项 ', 'Remove prize ') + (i + 1)"
+                @click="form.extraPrizes.splice(i - 1, 1)"
+              >
+                <X :size="15" />{{ t('移除', 'Remove') }}
+              </button>
               <div class="input">
                 <Gift /><input
-                  v-model="form.prize"
-                  maxlength="60"
-                  :placeholder="t('输入奖品名称，如京东卡', 'e.g. gift card')"
-                /></div
-            ></label>
-            <label
-              >{{ t('中奖名额', 'Winning slots') }}
-              <SlotInput
-                v-model="form.count"
-                :label="t('中奖名额', 'Winning slots')"
-              />
-            </label>
-            <label
-              >{{ t('候补名额', 'Reserves') }}
-              <SlotInput
-                v-model="form.reserves"
-                :min="0"
-                :label="t('候补名额', 'Reserves')"
-              />
-            </label>
-          </div>
-          <div class="prizes extra" v-for="(p, i) of form.extraPrizes" :key="i">
-            <label
-              >{{ t('奖项', 'Prize') }} {{ i + 2 }}
-              <small>{{ t('选填', 'Optional') }}</small>
-              <div class="input">
-                <Gift /><input
+                  :id="'prize-' + i"
                   v-model="p.name"
                   maxlength="60"
-                  :placeholder="t('输入奖品名称', 'Prize name')"
+                  :aria-invalid="!!errors['prize' + i]"
+                  :aria-describedby="
+                    errors['prize' + i] ? 'prize-error-' + i : undefined
+                  "
+                  :placeholder="
+                    i
+                      ? t('输入奖品名称', 'Prize name')
+                      : t('输入奖品名称，如京东卡', 'e.g. gift card')
+                  "
                 />
               </div>
-            </label>
-            <label
-              >{{ t('中奖名额', 'Winning slots') }}
+              <small
+                v-if="errors['prize' + i]"
+                :id="'prize-error-' + i"
+                class="field-error"
+                >{{ errors['prize' + i] }}</small
+              >
+            </div>
+            <div class="winning">
+              <label :for="'count-' + i"
+                >{{ t('中奖名额', 'Winning slots') }}<em>*</em></label
+              >
               <SlotInput
                 v-model="p.count"
+                :id="'count-' + i"
+                :error="errors['count' + i]"
                 :label="
-                  t('奖项 ', 'Prize ') + (i + 2) + t(' 中奖名额', ' slots')
+                  i
+                    ? t('奖项 ', 'Prize ') + (i + 1) + t(' 中奖名额', ' slots')
+                    : t('中奖名额', 'Winning slots')
                 "
               />
-            </label>
-            <button
-              type="button"
-              class="text remove"
-              @click="form.extraPrizes.splice(i, 1)"
-            >
-              <X />{{ t('移除', 'Remove') }}
-            </button>
+            </div>
           </div>
           <div class="line spread add-prize">
             <button
@@ -266,11 +336,34 @@ async function submit() {
               }}{{ rules.count }}{{ t(' 个中奖名额', ' winning slots') }}</small
             >
           </div>
+          <div class="reserves">
+            <div class="reserve-label">
+              <label for="reserves"
+                >{{ t('候补名额', 'Reserves') }}<em>*</em></label
+              >
+              <InfoTip :label="t('候补名额说明', 'About reserves')">{{
+                t(
+                  '所有奖品共用一份候补名单。中奖者放弃领奖时，可按顺序递补。无需候补时填 0。',
+                  'All prizes share one reserve list. If a winner declines, offer the prize to the next reserve. Use 0 for none.',
+                )
+              }}</InfoTip>
+            </div>
+            <SlotInput
+              id="reserves"
+              v-model="form.reserves"
+              :min="0"
+              :error="errors.reserves"
+              :label="t('候补名额', 'Reserves')"
+            />
+          </div>
           <fieldset class="closing">
             <legend>
               {{ t('参与截止时间', 'Participation closes') }}<em>*</em>
             </legend>
-            <div class="closing-options">
+            <div
+              class="closing-options"
+              :class="{ custom: form.cutoff !== null }"
+            >
               <button
                 type="button"
                 :aria-pressed="form.cutoff === null"
@@ -286,11 +379,11 @@ async function submit() {
                 <CalendarClock :size="16" />{{ t('指定时间', 'Set a time') }}
               </button>
             </div>
-            <input
+            <DateTimeField
               v-if="form.cutoff !== null"
-              type="datetime-local"
+              :error="errors.cutoff"
               required
-              :aria-label="t('参与截止时间', 'Participation closes')"
+              :label="t('参与截止时间', 'Participation closes')"
               v-model="form.cutoff"
             />
             <small>{{
@@ -305,7 +398,18 @@ async function submit() {
                   )
             }}</small>
           </fieldset>
-          <RulesForm v-model="options" :video="rules.source.startsWith('BV')" />
+          <DrawTimingField
+            v-model:mode="form.mode"
+            v-model:waits="form.waits"
+            :error="errors.timing"
+          />
+          <RulesForm
+            ref="filters"
+            v-model="options"
+            v-model:start="form.start"
+            :errors="filterErrors"
+            :video="rules.source.startsWith('BV')"
+          />
           <div class="bottom">
             <small
               ><Clock3 :size="15" /> {{ t('本地时间', 'Local time') }} ·
@@ -323,10 +427,15 @@ async function submit() {
           </h2>
           <p class="muted">
             {{
-              t(
-                '每条动态或视频只能发起一次抽奖。参与截止后即可核对名单，确认名单约 10 分钟后自动开奖。',
-                'One draw per post. Review the list once entries close. The draw runs automatically about 10 minutes after you confirm the list.',
-              )
+              review.filters?.followMode
+                ? t(
+                    '到预定轮次后自动生成随机排名。请用原帖作者账号在管理页核验关注，完成后公布中奖名单。',
+                    'The scheduled round determines the ranking. Sign in as the author and check follows on the management page to finalize winners.',
+                  )
+                : t(
+                    `每条动态或视频只能发起一次抽奖。参与截止后即可核对名单，确认名单约 ${waitLabel(review)}后自动开奖。`,
+                    `One draw per post. Review the list once entries close. The draw runs automatically about ${waitLabel(review)} after you confirm the list.`,
+                  )
             }}
           </p>
           <div class="row">
@@ -335,8 +444,8 @@ async function submit() {
           <PrizeSummary :rules="review" />
           <small>{{
             t(
-              '创建后不能更改参与条件、截止时间或已有奖项。确认名单前可公开追加奖项或推迟确认。',
-              'Entry rules, closing time and existing prizes are fixed. Before confirming the list you can add prizes or postpone confirmation publicly.',
+              '创建后不能更改参与条件、截止时间、开奖方式、等待时长或已有奖项。确认名单前可公开追加奖项或推迟确认。',
+              'Entry rules, closing time, draw timing and existing prizes are fixed. Before confirming the list you can add prizes or postpone confirmation publicly.',
             )
           }}</small>
           <RuleSummary :rules="review" />
@@ -348,17 +457,22 @@ async function submit() {
                 : time(rules.cutoff)
             }}</b>
           </div>
+          <div class="row draw-timing">
+            {{ t('开奖方式', 'Draw timing') }}<b>{{ timingLabel(review) }}</b>
+          </div>
           <label
             >{{ t('创建邀请码（按需填写）', 'Invitation if required')
             }}<input type="password" v-model="invite" autocomplete="off"
           /></label>
           <label class="check"
-            ><input type="checkbox" v-model="agree" required />{{
-              t(
-                '我确认有权发起此活动，并将公开规则、入选 UID、记录 ID 和时间。',
-                'I am authorized and will publish rules, eligible UIDs, record IDs and times.',
-              )
-            }}</label
+            ><input type="checkbox" v-model="agree" required /><span
+              >{{
+                t(
+                  '我确认有权发起此活动，并将公开规则、入选 UID、记录 ID 和时间。',
+                  'I am authorized and will publish rules, eligible UIDs, record IDs and times.',
+                )
+              }}<em>*</em></span
+            ></label
           >
           <div class="bottom">
             <button
@@ -424,6 +538,10 @@ async function submit() {
                 : form.cutoff.replace('T', ' ')
             }}</strong>
           </div>
+          <div>
+            <Clock3 />{{ t('开奖方式', 'Draw timing')
+            }}<strong>{{ timingLabel(rules) }}</strong>
+          </div>
         </div>
         <div class="tear"></div>
         <div class="stub">
@@ -435,15 +553,82 @@ async function submit() {
   </div>
 </template>
 <style scoped>
+.draw-timing {
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.draw-timing b {
+  margin-left: auto;
+}
 .add-prize {
   margin-top: 10px;
 }
-.extra {
-  align-items: end;
+.prizes,
+.reserves {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 136px;
+  gap: 14px;
+}
+.prizes > * {
+  min-width: 0;
+}
+.prize-name {
+  position: relative;
+}
+.prize-name label,
+.prize-name small:not(.field-error) {
+  line-height: 21px;
 }
 .remove {
-  height: 45px;
-  justify-self: start;
+  position: absolute;
+  top: 12px;
+  right: 0;
+  height: 32px;
+  gap: 3px;
+  font-size: 13px;
+}
+.reserves {
+  margin-top: 14px;
+  padding-top: 16px;
+  align-items: center;
+  border-top: 1px solid var(--border);
+  row-gap: 0;
+}
+.reserve-label {
+  display: flex;
+  align-items: center;
+}
+.reserve-label label,
+.reserves :deep(.spin) {
+  margin: 0;
+}
+.reserves :deep(.field-error) {
+  grid-column: 1/-1;
+  text-align: right;
+}
+@media (max-width: 640px) {
+  .prizes {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .winning {
+    display: grid;
+    grid-template-columns: 1fr 122px;
+    align-items: center;
+    margin-top: 10px;
+    gap: 4px;
+  }
+  .winning label,
+  .prizes :deep(.spin) {
+    margin: 0;
+  }
+  .prizes :deep(.field-error) {
+    grid-column: 1/-1;
+  }
+  .reserves {
+    grid-template-columns: 1fr 122px;
+    gap: 4px;
+  }
 }
 .closing {
   min-width: 0;
@@ -457,6 +642,8 @@ async function submit() {
   padding: 0;
 }
 .closing-options {
+  position: relative;
+  isolation: isolate;
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 4px;
@@ -464,6 +651,20 @@ async function submit() {
   padding: 4px;
   background: var(--minor);
   border-radius: 10px;
+}
+.closing-options::before {
+  content: '';
+  position: absolute;
+  inset: 4px auto 4px 4px;
+  width: calc(50% - 6px);
+  border-radius: 7px;
+  background: var(--field);
+  box-shadow: 0 1px 4px #0002;
+  z-index: -1;
+  transition: transform 0.28s cubic-bezier(0.22, 0.8, 0.28, 1);
+}
+.closing-options.custom::before {
+  transform: translateX(calc(100% + 4px));
 }
 .closing-options button {
   font-size: 14px;
@@ -473,9 +674,7 @@ async function submit() {
   gap: 6px;
 }
 .closing-options button[aria-pressed='true'] {
-  background: var(--field);
   color: var(--a);
-  box-shadow: 0 1px 4px #0001;
   font-weight: 650;
 }
 .closing small {

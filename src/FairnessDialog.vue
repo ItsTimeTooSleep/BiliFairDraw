@@ -51,8 +51,8 @@ defineExpose({ open: () => panel.value?.open() })
           <dd>
             {{
               t(
-                '活动用第三方时间戳记录规则和名单摘要。验证器只接受距签发时间至少 10 分钟的首个 drand 轮次，并核对公开随机数和签名。',
-                'A signed timestamp binds the rules and list hashes. The verifier checks the first drand round at least 10 minutes later and its signature. A different round fails.',
+                '活动用第三方时间戳记录规则和名单摘要。验证器按签发时间和规则中的等待时长确定首个 drand 轮次，并核对公开随机数和签名。',
+                'A signed timestamp binds the rules and list hashes. The verifier checks the first drand round at or after the timestamp plus the agreed wait, and verifies its signature. A different round fails.',
               )
             }}
           </dd>

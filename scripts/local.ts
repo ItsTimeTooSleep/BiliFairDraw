@@ -2,23 +2,39 @@ import { selectComments } from '../core/filters.ts'
 import { readFileSync, writeFileSync } from 'node:fs'
 import {
   freezeWithStamp,
-  register,
+  registerDraw,
+  drawPresets,
   resolveDraw,
   downloadBeacon,
   validate,
   check,
   now,
   atRound,
+  verify,
+  recordFollow,
 } from '../core/protocol.ts'
 const [command, input, output, records] = process.argv.slice(2)
 const read = (file: string) => JSON.parse(readFileSync(file, 'utf8'))
-if (!['register', 'freeze', 'draw'].includes(command) || !input || !output)
+if (
+  !['register', 'freeze', 'draw', 'check'].includes(command) ||
+  !input ||
+  !output
+)
   throw Error(
-    'pnpm local register|freeze|draw <input.json> <new-output.json> [entries.json]',
+    'pnpm local register|freeze|draw|check <input.json> <new-output.json> [entries-or-decision.json]',
   )
 const data = read(input)
 async function run() {
-  if (command === 'register') return register(data)
+  if (command === 'register')
+    return registerDraw({
+      timing: { mode: 'quick', seconds: drawPresets.quick },
+      ...data,
+    })
+  if (command === 'check') {
+    const draw = await verify(data)
+    const { uid, following } = read(records)
+    return recordFollow(draw, { uid, following, at: now() })
+  }
   const e = await validate(data)
   check(!data.result)
   if (command === 'freeze')
@@ -35,7 +51,9 @@ console.log(
   event.id,
   event.rulesHash,
   event.snapshot?.hash ?? '',
-  event.result?.ranking ?? [],
+  event.result?.review?.next
+    ? { pending: event.result.review.next }
+    : (event.result?.ranking ?? []),
 )
 console.log(
   'Publish and independently archive each stage. Local files alone cannot prove uniqueness or publication time.',

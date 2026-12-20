@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { Minus, Plus } from 'lucide-vue-next'
 const count = defineModel<number>({ required: true })
-const { min = 1, label } = defineProps<{ min?: number; label: string }>()
+const { min = 1, label } = defineProps<{
+  min?: number
+  label: string
+  error?: string
+  id: string
+}>()
 function change(delta: number) {
   count.value = Math.min(1000, Math.max(min, Number(count.value) + delta))
 }
@@ -18,7 +23,10 @@ function change(delta: number) {
     </button>
     <input
       type="number"
+      :id="id"
       :aria-label="label"
+      :aria-invalid="!!error"
+      :aria-describedby="error ? id + '-error' : undefined"
       :min="min"
       max="1000"
       required
@@ -33,4 +41,7 @@ function change(delta: number) {
       <Plus />
     </button>
   </div>
+  <small v-if="error" :id="id + '-error'" class="field-error">{{
+    error
+  }}</small>
 </template>

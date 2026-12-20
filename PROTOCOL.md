@@ -4,12 +4,13 @@
 
 ## 登记与冻结
 
-- 每个来源只能登记一次。来源 S 取动态数字 ID 或 BV 号。活动 ID 为 `H(["BFD/2", S])`。规则 R 包含 source、title、prize、count、reserves、cutoff 和可选的 extraPrizes、filters、changes。quicknet 的链哈希 Q、公钥和方案固定在 [协议实现](core/protocol.ts)。创世秒 G 为 1692803367，每轮间隔 3 秒。
-- 可以提前登记、创建时截止或截止后登记。要求 0 < cutoff < 4102444800 且 G ≤ registered < 4102444800。登记时 round = 0 表示尚未确定轮次。规则摘要为 `H(["BFD/2", ID, Q, 600, R])`。
+- 每个来源只能登记一次。来源 S 取动态数字 ID 或 BV 号。活动 ID 为 `H(["BFD/2", S])`。规则 R 包含 source、title、prize、count、reserves、cutoff 和可选的 extraPrizes、filters、changes、timing。quicknet 的链哈希 Q、公钥和方案固定在 [协议实现](core/protocol.ts)。创世秒 G 为 1692803367，每轮间隔 3 秒。
+- 可以提前登记、创建时截止或截止后登记。要求 0 < cutoff < 4102444800 且 G ≤ registered < 4102444800。登记时 round = 0 表示尚未确定轮次。规则摘要为 `H(["BFD/2", ID, Q, D, R])`。
+- 等待秒数 D 取自 `timing.seconds`。`timing` 仅含 `mode` 和 `seconds` 两个字段。模式为 `quick`（网页默认，预设 30 秒）或 `notice`（预设 600 秒），两者都可设为 15 至 86400 的整数秒。创建后模式与等待时长均不可更改。兼容原版 BFD/2，缺少 `timing` 表示 `notice`、600 秒，创建接口也将此组合存为原版格式。置顶公示始终自愿。
 - 创建接口接受 cutoff 为 "now"，在登记时将其替换为服务器记录的 registered 秒，后续存储、计算摘要及验算均使用整数。显式指定的截止秒原样保留。评论包含截止秒。登记时间由服务记录，外部时间戳不能证明规则在参与截止前已经公开。
 - 每条公开记录只包含 `{uid,id,time}`。每批至多十万条，同一 ID 对应不同 UID 或时间时拒绝。按下文规则筛选去重后，按 UID 数值升序排列得到名单 L。名单摘要为 `H(L)`。入选记录须覆盖全部奖项及候补。
 - 截止且满足已公开的延期约束后可确认一次名单。冻结请求必须携带当前 rulesHash 和 entries。将 H(["BFD/2", ID, 规则摘要, 名单摘要]) 作为 SHA-256 消息摘要向 FreeTSA 申请 RFC 3161 时间戳。snapshot.timestamp 保存原始响应的 Base64。验证器核对签名证书指纹、证书有效期、CMS 签名、内容类型和消息摘要。证书指纹见 core/timestamp.ts。
-- snapshot.at 为签发时间向上取整的 Unix 秒，须晚于 cutoff 且不早于 registered。轮次 n = ceil((snapshot.at + 600 − G) / 3) + 1，等待同一轮次直至签名核验通过。种子为 H(["BFD/2", 规则摘要, 名单摘要, randomness])。验算样本见 tests/timestamp.test.ts。
+- snapshot.at 为签发时间向上取整的 Unix 秒，须晚于 cutoff 且不早于 registered。轮次 n = ceil((snapshot.at + D − G) / 3) + 1，若验签完成时该轮已到，冻结失败，可重试确认。冻结成功后等待同一轮次直至信标签名核验通过。种子为 H(["BFD/2", 规则摘要, 名单摘要, randomness])。验算样本见 tests/timestamp.test.ts。
 - 复原确认前的最终规则状态需移除 snapshot 和 result，并重置 round 为 0。外部时间戳证明摘要在签发时已存在，无法证明提交者身份、各次变更时间、首次公开时间或唯一提交。推荐开奖前置顶含活动链接、人数、名单哈希和轮次的评论供观众留存。是否置顶不影响开奖。
 
 ### 奖项与变更
@@ -51,10 +52,21 @@ scope 默认 top 只取一级评论，all 同时取一级与楼中楼，nested �
 
 keep 为 all 时每条有效评论计一次，按 UID 数值、时间、ID 数值依次升序，完全相同的评论 ID 只取一次。得分改为 H([种子, UID, ID])，同分依次按 UID、ID 数值排序。排名仍输出 UID，同一 UID 可多次出现。
 
+## 关注核验与递补
+
+原有 BFD/2 规则不变。仅当 `filters.follow=true` 时允许附加 `followMode:"after"`，该字段与其他条件一起计入规则摘要，之后不可更改。省略字段的关注活动在采集时筛选关注，仍使用原证明格式。新建活动勾选关注时，网页默认选择开奖后核验。
+
+1. 开奖后核验模式下，采集和导入忽略 following，先按其余条件筛选、去重并冻结候选名单。例如相同正文仅保留最早一条时，即使该条之后未通过核验，也不会重新启用后来被去重的评论。
+2. 由原算法计算全部得分，按原顺序生成完整 UID 数组 `result.review.order`。依次读取 `result.review.checks` 中的 `{uid,following,at}`。每个首次遇到的 UID 只能提交一次，following 必须是布尔值，at 是服务器记录的 Unix 秒，不早于目标轮次，且不得倒退。逐条模式下重复 UID 复用首次决定，每个通过的名次分别占用一个名额。
+3. 通过者按顺序加入 ranking，先填中奖、再填候补。遇到尚未核验的 UID 时暂停，将它写入 `review.next`。此时 ranking 为暂定结果。名额填满或用完全部候选时结束，省略 next，空缺不再补抽。拒绝越序、跳号、重复或结束后追加。验证器独立重排、重放记录并核对完整证明。给定之前的核验证明时还核对已保存的记录前缀。
+4. 仅主办方可向 `POST /api/events/{id}/checks` 提交 `{rulesHash,index,uid,following}`，index 是已提交的不同 UID 数。查询失败不产生决定。每次成功与历史日志在同一事务中写入。记录反映主办方报告，签名和时间戳无法证明关注本身、关注发生时间或主办方及时完成了核验。
+
+复算样例见 `tests/review-fixture.ts`、`tests/review.json` 和 `tests/review.test.ts`。使用虚构参与者和真实的第 34985024 轮信标，第一名未关注，第二名和第三名通过，分别成为中奖者和候补。
+
 ## 外部公示与见证
 
 分享链接为 `/draw/<id>#<rulesHash>`，包含活动和规则摘要。冻结后可置顶含链接、人数、名单哈希、轮次及预定时间的评论。验证器可以核对完整中英文文案，或单独比较对应的摘要。域名、作者与实际发布时间需要另行确认。公示不参与排名。
 
-`/api/log` 为公开追加式哈希链。第一项 prev 为 64 个零。每项 `head = H({seq,prev,id,kind,at,digest})`，digest 为当时完整公开文档的摘要。观察者可从 `/api/events/{id}` 重建各阶段文档、保存日志前缀并与其他观察者交换相同序号的 head。
+`/api/log` 为公开追加式哈希链。第一项 prev 为 64 个零。每项 `head = H({seq,prev,id,kind,at,digest})`。普通活动冻结后直接进入 drawn。开奖后核验活动依次为 ranked、零个或多个 checked 和 drawn。仅中间的 checked 使用增量摘要 `H({id,rulesHash,round,index,check})`，其中 index 从 0 开始，check 是对应的核验记录。其余日志均使用当时完整文档的摘要，最后一条决定随 drawn 一起记录。观察者可从 `/api/events/{id}` 重建各阶段文档、保存日志前缀并与其他观察者交换相同序号的 head。
 
 服务没有部署见证共识。互不交流的观察者仍可能看到不同历史。如果所有文件均来自事后下载，就不能证明名单在随机数出现前已公开。

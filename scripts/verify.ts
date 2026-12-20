@@ -4,6 +4,16 @@ const [proof, pin] = process.argv.slice(2)
 const read = (path: string) => JSON.parse(readFileSync(path, 'utf8'))
 try {
   const e = await verify(read(proof), pin ? read(pin) : undefined)
+  const review = e.result!.review
+  if (review) {
+    console.log(
+      'Follow reports by host (not independently authenticated)',
+      review.checks,
+    )
+    if (review.next) console.log('Pending follow checks. Next UID', review.next)
+    else if (e.result!.ranking.length < e.rules.count + e.rules.reserves)
+      console.log('Candidate list exhausted. Unfilled places remain.')
+  }
   const awards = prizeRanges(e.rules).map(({ name, start, end }, i) => {
     const winners = e.result!.ranking.slice(start - 1, end)
     return { prize: name || 'Prize ' + (i + 1), winners }
@@ -15,7 +25,7 @@ try {
     e.rulesHash,
     '\nSnapshot',
     e.snapshot!.hash,
-    '\nWinners',
+    review?.next ? '\nProvisional awards' : '\nWinners',
     awards,
     '\nReserves',
     e.result!.ranking.slice(e.rules.count),

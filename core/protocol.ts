@@ -21,7 +21,29 @@ export type Amendment = { reason: string } & (
   { after: number; bonus?: never } | { bonus: Prize; after?: never }
 )
 export const maxChanges = 32
+export const drawPresets = { quick: 30, notice: 600 } as const
+export type DrawMode = keyof typeof drawPresets
+export interface DrawTiming {
+  mode: DrawMode
+  seconds: number
+}
+export const minWait = 15
+export const maxWait = 86400
+export function validTiming(timing: DrawTiming) {
+  return (
+    !!timing &&
+    Object.keys(timing).sort().join() === 'mode,seconds' &&
+    (timing.mode === 'quick' || timing.mode === 'notice') &&
+    Number.isSafeInteger(timing.seconds) &&
+    timing.seconds >= minWait &&
+    timing.seconds <= maxWait
+  )
+}
+// The original BFD/2 wire format commits to a ten-minute notice period.
+const originalTiming = { mode: 'notice', seconds: 600 } as const
+export const timingOf = (r: Pick<Rules, 'timing'>) => r.timing ?? originalTiming
 export interface Rules {
+  timing?: DrawTiming
   filters?: Filters
   source: string
   title: string
@@ -39,9 +61,20 @@ export type CreateRules = Omit<Rules, 'prize' | 'cutoff'> & {
 }
 export function registerDraw(input: CreateRules, registered = now()) {
   check(input.changes === undefined)
-  const { prize = '', cutoff } = input
+  const { prize = '', cutoff, timing, ...rules } = input
+  if (timing !== undefined) check(validTiming(timing), 'timing')
+  // Keep the original representation for the identical notice preset.
+  const original =
+    !timing ||
+    (timing.mode === originalTiming.mode &&
+      timing.seconds === originalTiming.seconds)
   return register(
-    { ...input, prize, cutoff: cutoff === 'now' ? registered : cutoff },
+    {
+      ...rules,
+      ...(!original ? { timing } : {}),
+      prize,
+      cutoff: cutoff === 'now' ? registered : cutoff,
+    },
     registered,
   )
 }
@@ -55,6 +88,16 @@ export interface Beacon {
   signature: string
   randomness: string
 }
+export interface FollowCheck {
+  uid: string
+  following: boolean
+  at: number
+}
+export interface FollowReview {
+  order: string[]
+  checks: FollowCheck[]
+  next?: string
+}
 export interface Event {
   version: 'BFD/2'
   id: string
@@ -63,7 +106,7 @@ export interface Event {
   round: number
   registered: number
   snapshot?: { entries: Entry[]; hash: string; at: number; timestamp: string }
-  result?: { beacon: Beacon; ranking: string[] }
+  result?: { beacon: Beacon; ranking: string[]; review?: FollowReview }
 }
 export const now = () => Math.floor(Date.now() / 1000)
 export function check(ok: unknown, message = 'invalid'): asserts ok {
@@ -87,9 +130,10 @@ export function canonical(x: any): string {
 }
 export const hash = (x: any) =>
   bytesToHex(sha256(new TextEncoder().encode(canonical(x))))
-export const delaySeconds = 600
-export const roundFor = (at: number) =>
-  Math.ceil((at + delaySeconds - quicknet.genesis_time) / quicknet.period) + 1
+export const roundFor = (
+  at: number,
+  seconds: number = originalTiming.seconds,
+) => Math.ceil((at + seconds - quicknet.genesis_time) / quicknet.period) + 1
 export const atRound = (r: number) =>
   quicknet.genesis_time + (r - 1) * quicknet.period
 export function sourceOf(input: string) {
@@ -100,13 +144,19 @@ export function sourceOf(input: string) {
     )
   return m?.[1] || ''
 }
-function validText(s: string, limit: number, optional = false) {
+function validText(
+  s: string,
+  limit: number,
+  optional = false,
+  code = 'invalid',
+) {
   check(
     typeof s === 'string' &&
       s.trim() === s &&
       (optional || s.length > 0) &&
       s.length <= limit &&
       !/[\u0000-\u001f\u202a-\u202e]/.test(s),
+    code,
   )
 }
 function validatePrize(p: Prize) {
@@ -116,8 +166,9 @@ function validatePrize(p: Prize) {
       Number.isSafeInteger(p.count) &&
       p.count > 0 &&
       p.count <= 1000,
+    'prize',
   )
-  validText(p.name, 80, true)
+  validText(p.name, 80, true, 'prize')
 }
 // count always includes every winner. Additions never shift earlier prize ranges.
 export function prizeGroups(r: Rules): Prize[] {
@@ -147,6 +198,7 @@ function validateChanges(r: Rules, registered: number) {
       Array.isArray(r.extraPrizes) &&
         r.extraPrizes.length > 0 &&
         r.extraPrizes.length < r.count,
+      'prize',
     )
     r.extraPrizes.forEach(validatePrize)
   }
@@ -180,31 +232,40 @@ function validateChanges(r: Rules, registered: number) {
       }
     }
   }
-  check(prizeGroups(r)[0].count >= 1)
+  check(prizeGroups(r)[0].count >= 1, 'prize')
 }
 export function register(r: Rules, registered = now()): Event {
   const keys = ['count', 'cutoff', 'prize', 'reserves', 'source', 'title']
   if (r.extraPrizes !== undefined) keys.push('extraPrizes')
   if (r.changes !== undefined) keys.push('changes')
   if (r.filters !== undefined) keys.push('filters')
+  if (r.timing !== undefined) {
+    check(validTiming(r.timing), 'timing')
+    keys.push('timing')
+  }
   check(Object.keys(r).sort().join() === keys.sort().join())
   check(
     typeof r.source === 'string' && r.source && sourceOf(r.source) === r.source,
     'source',
   )
-  validText(r.title, 80)
-  validText(r.prize, 80, true)
+  validText(r.title, 80, false, 'title')
+  validText(r.prize, 80, true, 'prize')
   check(
-    [registered, r.count, r.reserves, r.cutoff].every(Number.isSafeInteger) &&
+    Number.isSafeInteger(r.count) &&
+      Number.isSafeInteger(r.reserves) &&
       r.count >= 1 &&
       r.reserves >= 0 &&
       r.count + r.reserves <= 1000,
+    'slots',
   )
   check(
-    registered >= quicknet.genesis_time &&
-      registered < 4102444800 &&
-      r.cutoff > 0 &&
-      r.cutoff < 4102444800,
+    Number.isSafeInteger(registered) &&
+      registered >= quicknet.genesis_time &&
+      registered < 4102444800,
+    'registrationTime',
+  )
+  check(
+    Number.isSafeInteger(r.cutoff) && r.cutoff > 0 && r.cutoff < 4102444800,
     'time',
   )
   validateChanges(r, registered)
@@ -217,7 +278,7 @@ export function register(r: Rules, registered = now()): Event {
     rules: r,
     registered,
     round: 0,
-    rulesHash: hash([version, id, quicknet.hash, delaySeconds, r]),
+    rulesHash: hash([version, id, quicknet.hash, timingOf(r).seconds, r]),
   }
 }
 export function amend(event: Event, input: Amendment, at = now()): Event {
@@ -281,7 +342,7 @@ export function freeze(
   )
   return {
     ...event,
-    round: roundFor(at),
+    round: roundFor(at, timingOf(event.rules).seconds),
     snapshot: { ...list, at, timestamp },
   }
 }
@@ -305,7 +366,10 @@ export async function freezeWithStamp(
         at <= clock() + 30,
       'timestamp',
     )
-    return freeze(event, list.entries, at, timestamp)
+    const frozen = freeze(event, list.entries, at, timestamp)
+    // A slow timestamp response must not lock an already published round.
+    check(atRound(frozen.round) > clock(), 'timestamp')
+    return frozen
   } catch {
     throw Error('timestamp')
   }
@@ -360,13 +424,60 @@ export async function authenticate(b: Beacon, round: number) {
     round,
   )
 }
+// A UID is queried once. In per-comment mode its decision applies to each
+// occurrence, including occurrences after the next distinct UID.
+export function reviewResult(
+  rules: Rules,
+  round: number,
+  order: string[],
+  checks: FollowCheck[],
+) {
+  check(rules.filters?.followMode === 'after' && Array.isArray(checks))
+  const decisions = new Map<string, boolean>()
+  const ranking: string[] = []
+  const review: FollowReview = { order, checks }
+  let at = atRound(round)
+  for (const uid of order) {
+    if (ranking.length === rules.count + rules.reserves) break
+    if (!decisions.has(uid)) {
+      if (decisions.size === checks.length) {
+        review.next = uid
+        break
+      }
+      const item = checks[decisions.size]
+      check(
+        item &&
+          item.uid === uid &&
+          typeof item.following === 'boolean' &&
+          Number.isSafeInteger(item.at) &&
+          item.at >= at &&
+          item.at < 4102444800 &&
+          Object.keys(item).length === 3,
+        'invalid',
+      )
+      at = item.at
+      decisions.set(uid, item.following)
+    }
+    if (decisions.get(uid)) ranking.push(uid)
+  }
+  check(decisions.size === checks.length, 'invalid')
+  return { ranking, review }
+}
+
+// Only call with an already verified draw or a trusted persisted state.
+export function recordFollow(e: Event, item: FollowCheck): Event {
+  const r = e.result?.review
+  check(e.result && r?.next && item.uid === r.next, 'locked')
+  const state = reviewResult(e.rules, e.round, r.order, [...r.checks, item])
+  return { ...e, result: { beacon: e.result.beacon, ...state } }
+}
 export async function resolveDraw(e: Event, beacon: Beacon): Promise<Event> {
   const event = await validate(e),
     s = event.snapshot
   check(s, 'missing')
   await authenticate(beacon, event.round)
   const seed = hash([event.version, event.rulesHash, s.hash, beacon.randomness])
-  const ranking = s.entries
+  const order = s.entries
     .map(({ uid, id }) => ({
       uid,
       id,
@@ -380,7 +491,6 @@ export async function resolveDraw(e: Event, beacon: Beacon): Promise<Event> {
         compare(a.uid, b.uid) ||
         compare(a.id, b.id),
     )
-    .slice(0, event.rules.count + event.rules.reserves)
     .map((x) => x.uid)
   return {
     ...event,
@@ -390,7 +500,11 @@ export async function resolveDraw(e: Event, beacon: Beacon): Promise<Event> {
         signature: beacon.signature,
         randomness: beacon.randomness,
       },
-      ranking,
+      ...(event.rules.filters?.followMode === 'after'
+        ? reviewResult(event.rules, event.round, order, [])
+        : {
+            ranking: order.slice(0, event.rules.count + event.rules.reserves),
+          }),
     },
   }
 }
@@ -399,9 +513,33 @@ export async function verify(e: Event, prior?: Event) {
   if (prior) {
     const pinned = structure(prior)
     check(pinned.snapshot && canonical(base) === canonical(pinned), 'changed')
+    if (prior.result) {
+      const earlier = await verify(prior)
+      const checks = earlier.result!.review?.checks
+      if (checks) {
+        const current = e.result?.review?.checks
+        check(
+          Array.isArray(current) &&
+            canonical(current.slice(0, checks.length)) === canonical(checks),
+          'changed',
+        )
+      }
+    }
   }
   check(e.result, 'missing')
   const expected = await resolveDraw(base, e.result.beacon)
+  if (expected.result?.review) {
+    check(e.result.review, 'ranking')
+    Object.assign(
+      expected.result,
+      reviewResult(
+        base.rules,
+        base.round,
+        expected.result.review.order,
+        e.result.review.checks,
+      ),
+    )
+  }
   check(canonical(expected) === canonical(e), 'ranking')
   return expected
 }
@@ -426,25 +564,43 @@ export interface LogRow {
   seq: number
   prev: string
   id: string
-  kind: 'registered' | 'amended' | 'frozen' | 'drawn'
+  kind: 'registered' | 'amended' | 'frozen' | 'ranked' | 'checked' | 'drawn'
   at: number
   digest: string
   head: string
 }
+export function checkEvidence(e: Event, index: number) {
+  return {
+    id: e.id,
+    rulesHash: e.rulesHash,
+    round: e.round,
+    index,
+    check: e.result!.review!.checks[index],
+  }
+}
 export function append(last: LogRow | undefined, e: Event, at: number): LogRow {
+  const review = e.result?.review
   const data = {
     seq: (last?.seq ?? 0) + 1,
     prev: last?.head ?? '0'.repeat(64),
     id: e.id,
-    kind: e.result
-      ? ('drawn' as const)
-      : e.snapshot
-        ? ('frozen' as const)
-        : e.rules.changes?.length
-          ? ('amended' as const)
-          : ('registered' as const),
+    kind: review?.next
+      ? review.checks.length
+        ? ('checked' as const)
+        : ('ranked' as const)
+      : e.result
+        ? ('drawn' as const)
+        : e.snapshot
+          ? ('frozen' as const)
+          : e.rules.changes?.length
+            ? ('amended' as const)
+            : ('registered' as const),
     at,
-    digest: hash(e),
+    digest: hash(
+      review?.next && review.checks.length
+        ? checkEvidence(e, review.checks.length - 1)
+        : e,
+    ),
   }
   return { ...data, head: hash(data) }
 }
@@ -465,7 +621,10 @@ export function audit(rows: LogRow[], old: LogRow[] = []) {
         ? row.kind === 'registered'
         : state === 'registered' || state === 'amended'
           ? row.kind === 'amended' || row.kind === 'frozen'
-          : state === 'frozen' && row.kind === 'drawn',
+          : state === 'frozen'
+            ? row.kind === 'drawn' || row.kind === 'ranked'
+            : (state === 'ranked' || state === 'checked') &&
+              (row.kind === 'checked' || row.kind === 'drawn'),
       'duplicate',
     )
     seen.set(row.id, row.kind)

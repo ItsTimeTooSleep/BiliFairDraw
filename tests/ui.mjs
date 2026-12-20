@@ -13,7 +13,9 @@ import {
 } from 'node:fs'
 import { service } from '../../BiliFairDraw-Cloud/service.ts'
 import { notices, drawURL } from '../core/notices.ts'
-import { now } from '../core/protocol.ts'
+import { now, atRound, verify } from '../core/protocol.ts'
+import { reviewRules, reviewList } from './review-fixture.ts'
+import signed from './review.json' with { type: 'json' }
 import { example } from '../core/example.ts'
 import { randomBytes } from 'node:crypto'
 const root = process.cwd(),
@@ -33,7 +35,15 @@ const { app } = service(
   async () => timestamp,
 )
 const url = await app.listen({ host: '127.0.0.1', port: 0 })
-const plain = service(':memory:', pass).app
+let reviewClock = signed.at
+const { app: plain, tick: rank } = service(
+  ':memory:',
+  pass,
+  () => reviewClock,
+  async () => signed.beacon,
+  '',
+  async () => signed.timestamp,
+)
 const plainURL = await plain.listen({ host: '127.0.0.1', port: 0 })
 const errs = []
 let browser, profile
@@ -503,6 +513,79 @@ try {
   await fit()
   await page.setViewportSize({ width: 1200, height: 920 })
   await snap('english')
+  await page.locator('.filters .toggle').click()
+  // Let the entry rules finish expanding before scrolling to the listbox.
+  await page.locator('.filters > .fold.expanded').evaluate(async (fold) => {
+    await Promise.all(fold.getAnimations().map((animation) => animation.finished))
+  })
+  const commentScope = page.getByRole('combobox', { name: 'Comment scope' })
+  await commentScope.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await commentScope.click()
+  await see('Comments and replies')
+  await shot('rules-menu-dark')
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Choose Entries open' }).click()
+  const darkPicker = page.getByRole('dialog', { name: 'Entries open' })
+  // Observe the actual wheel handler and wait until its strip settles before
+  // checking the next movement or dragging the center input.
+  const rollTime = async (field, delta, expected) => {
+    await field.hover()
+    await field.evaluate((input) => {
+      const wheel = input.closest('.wheel')
+      delete input.dataset.roll
+      wheel.addEventListener(
+        'wheel',
+        () => {
+          const [animation] = wheel.querySelector('.track').getAnimations()
+          if (!animation) {
+            input.dataset.roll = 'none'
+            return
+          }
+          const [start, end] = animation.effect.getKeyframes()
+          const y = (frame) => new DOMMatrixReadOnly(frame.transform).m42
+          const direction = y(start) > y(end) ? 'up' : 'down'
+          animation.finished.then(() => {
+            input.dataset.roll = direction
+          })
+        },
+        { once: true },
+      )
+    })
+    await page.mouse.wheel(0, delta)
+    await page.waitForFunction(() =>
+      document.querySelector('.layer:popover-open input[data-roll]'),
+    )
+    assert.equal(await field.getAttribute('data-roll'), expected)
+    await field.evaluate((input) => delete input.dataset.roll)
+  }
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await rollTime(darkPicker.getByLabel('Hours'), -100, 'none')
+  assert.equal(await darkPicker.getByLabel('Hours').inputValue(), '23')
+  await darkPicker.locator('.month-picker').click()
+  assert.equal(
+    await darkPicker
+      .locator('.month-menu')
+      .evaluate((el) => el.getAnimations().length),
+    0,
+  )
+  await shot('calendar-months-dark')
+  await darkPicker.screenshot({
+    path: join(work, 'picker-dark.png'),
+    animations: 'disabled',
+  })
+  await page.keyboard.press('Escape')
+  await darkPicker.locator('.month-menu').waitFor({ state: 'hidden' })
+  await darkPicker.locator('.days[aria-hidden=false]').waitFor()
+  await darkPicker.getByRole('button', { name: 'Next month' }).click()
+  assert.equal(
+    await darkPicker
+      .locator('.days[aria-hidden=false]')
+      .evaluate((el) => el.getAnimations().length),
+    0,
+  )
+  await darkPicker.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.locator('.filters .toggle').click()
   await page.locator('.language').click()
   await page.getByTitle('切换明暗模式').click()
   assert.equal(
@@ -514,12 +597,203 @@ try {
   await page.getByPlaceholder(/粘贴/).fill('https://t.bilibili.com/91919191919')
   await page.getByPlaceholder(/例如/).fill('冬日观众回馈')
   await page.getByPlaceholder(/输入奖品/).fill('帆布包')
+  const quickDraw = page.getByRole('radio', { name: '快速开奖' })
+  const noticeDraw = page.getByRole('radio', { name: '公示后开奖' })
+  const waitMinutes = page.getByLabel('等待分钟数')
+  const waitSeconds = page.getByLabel('等待秒数')
+  assert.ok(await quickDraw.isChecked())
+  await see('快速开奖 · 30 秒')
+  await page.getByRole('button', { name: '自定义时长' }).click()
+  await waitSeconds.fill('14')
+  await page.getByText('下一步').click()
+  await see('等待时长须在 15 秒')
+  await waitSeconds.fill('45')
+  await quickDraw.press('ArrowRight')
+  assert.ok(await noticeDraw.isChecked())
+  assert.equal(await waitMinutes.inputValue(), '10')
+  await waitMinutes.fill('12')
+  await waitSeconds.fill('15')
+  await see('公示后开奖 · 12 分钟 15 秒')
+  await noticeDraw.press('ArrowLeft')
+  assert.equal(await waitSeconds.inputValue(), '45')
+  await quickDraw.press('ArrowRight')
+  assert.equal(await waitMinutes.inputValue(), '12')
+  await noticeDraw.blur()
+  await page
+    .locator('.timing')
+    .screenshot({ path: join(work, 'draw-timing.png'), animations: 'disabled' })
+  await page.getByRole('button', { name: '恢复默认', exact: true }).click()
+  await see('公示后开奖 · 10 分钟')
   const closeNow = page.getByRole('button', { name: '现在截止' })
+  assert.equal(await page.locator('#reserves').inputValue(), '0')
+  await page.getByLabel('候补名额说明').hover()
+  await see('所有奖品共用一份候补名单')
+  await page.keyboard.press('Escape')
   assert.equal(await closeNow.getAttribute('aria-pressed'), 'true')
   const customTime = page
     .getByLabel('参与截止时间', { exact: true })
     .and(page.locator('input'))
   await page.getByRole('button', { name: '指定时间' }).click()
+  const slider = () =>
+    page
+      .locator('.closing-options')
+      .evaluate((el) => getComputedStyle(el, '::before').transitionDuration)
+  assert.notEqual(await slider(), '0s')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  assert.equal(await slider(), '0s')
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.getByRole('button', { name: '选择参与截止时间' }).click()
+  const calendar = page.getByRole('dialog', { name: '参与截止时间' })
+  const hours = calendar.getByLabel('小时')
+  const minutes = calendar.getByLabel('分钟')
+  const jumpToNow = calendar.getByRole('button', { name: '现在', exact: true })
+  assert.ok((await customTime.inputValue()).endsWith(' 24:00'))
+  assert.equal(await hours.inputValue(), '24')
+  assert.equal(await minutes.inputValue(), '00')
+  assert.ok(await minutes.isDisabled())
+  for (const name of ['关闭', '确定']) {
+    const icon = calendar.getByRole('button', { name, exact: true })
+    assert.equal(await icon.locator('svg').count(), 1)
+    assert.equal((await icon.innerText()).trim(), '')
+  }
+  await shot('calendar-end-of-day')
+  await rollTime(hours, -100, 'down')
+  assert.equal(await hours.inputValue(), '23')
+  await rollTime(hours, 100, 'up')
+  assert.equal(await hours.inputValue(), '24')
+  await calendar.evaluate((el) => {
+    el.addEventListener('transitionrun', (event) => {
+      if (
+        event.target.matches('.month-menu') &&
+        event.propertyName === 'transform'
+      )
+        el.dataset.animated = 'true'
+    })
+  })
+  await calendar.locator('.month-picker').click()
+  await page
+    .locator('.layer:popover-open [role="dialog"][data-animated="true"]')
+    .waitFor()
+  await calendar.getByRole('button', { name: '2028', exact: true }).click()
+  await shot('calendar-months')
+  const box = await calendar.boundingBox()
+  await page.mouse.click(box.x + box.width + 4, box.y + 15)
+  assert.ok(await calendar.locator('.months').isVisible())
+  await calendar.getByRole('button', { name: '2月', exact: true }).click()
+  await calendar.getByRole('button', { name: '2028-02-29' }).click()
+  await calendar.getByRole('button', { name: '确定' }).click()
+  assert.equal(await customTime.inputValue(), '2028-02-29 24:00')
+  await page.getByRole('button', { name: '选择参与截止时间' }).click()
+  await calendar.locator('.month-picker').click()
+  await calendar.getByRole('button', { name: '2027', exact: true }).click()
+  await calendar.getByRole('button', { name: '2月', exact: true }).click()
+  assert.equal(
+    await calendar
+      .locator('.days [aria-pressed=true]')
+      .getAttribute('aria-label'),
+    '2027-02-28',
+  )
+  await jumpToNow.click()
+  assert.equal(await jumpToNow.count(), 0)
+  const originalMinute = Number(await minutes.inputValue())
+  const minuteAfter = (delta) =>
+    String((originalMinute + delta) % 60).padStart(2, '0')
+  await rollTime(minutes, -100, 'down')
+  await rollTime(minutes, 100, 'up')
+  assert.equal(await jumpToNow.count(), 0)
+  await rollTime(minutes, 100, 'up')
+  await jumpToNow.waitFor()
+  assert.equal(await minutes.inputValue(), minuteAfter(1))
+  const p = await minutes.boundingBox()
+  await page.mouse.move(p.x + 15, p.y + 15)
+  await page.mouse.down()
+  await page.mouse.move(p.x + 15, p.y - 45, { steps: 10 })
+  await page.mouse.up()
+  assert.equal(await minutes.inputValue(), minuteAfter(3))
+  // Blank space inside the footer used to transfer focus to the main page.
+  for (const [width, height] of [
+    [768, 380],
+    [640, 320],
+    [320, 568],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await page.waitForFunction(() => {
+      const panel = document.querySelector('.layer:popover-open [role=dialog]')
+      if (!panel) return false
+      const bounds = panel.getBoundingClientRect()
+      return (
+        bounds.top >= 0 &&
+        bounds.bottom <= innerHeight &&
+        bounds.left >= 0 &&
+        bounds.right <= innerWidth &&
+        panel.scrollHeight <= panel.clientHeight &&
+        panel.scrollWidth <= panel.clientWidth
+      )
+    })
+    const cancel = await calendar.locator('.cancel').boundingBox()
+    const apply = await calendar.locator('.apply').boundingBox()
+    const panel = await calendar.boundingBox()
+    await minutes.focus()
+    const gap = (cancel.x + cancel.width + apply.x) / 2
+    for (const [x, y] of [
+      [gap, apply.y + apply.height / 2],
+      [apply.x + 8, apply.y + apply.height + 5],
+      [cancel.x + 8, cancel.y - 5],
+      [panel.x + panel.width - 3, panel.y + panel.height - 3],
+      [panel.x + panel.width - 3, panel.y + panel.height + 3],
+    ]) {
+      await page.mouse.click(x, y)
+      assert.ok(await calendar.isVisible())
+      assert.equal(await minutes.inputValue(), minuteAfter(3))
+    }
+    await shot('calendar-compact-' + width)
+  }
+  await page.setViewportSize({ width: 1200, height: 920 })
+  await page.mouse.click(6, 6)
+  await calendar.waitFor({ state: 'hidden' })
+  assert.equal(await customTime.inputValue(), '2028-02-29 24:00')
+  await page.getByRole('button', { name: '选择参与截止时间' }).click()
+  await jumpToNow.click()
+  await calendar.getByRole('button', { name: '关闭', exact: true }).click()
+  assert.equal(await customTime.inputValue(), '2028-02-29 24:00')
+  await page.getByRole('button', { name: '选择参与截止时间' }).click()
+  await calendar.evaluate((el) => {
+    el.addEventListener('transitionrun', (e) => {
+      if (
+        !e.target.matches('.days[aria-hidden=false]') ||
+        e.propertyName !== 'transform'
+      )
+        return
+      const x = new DOMMatrixReadOnly(getComputedStyle(e.target).transform).m41
+      el.dataset.direction = String(Math.sign(x))
+    })
+  })
+  for (const [name, direction] of [
+    ['下个月', '1'],
+    ['上个月', '-1'],
+  ]) {
+    await calendar.getByRole('button', { name }).click()
+    await page.waitForFunction(
+      (d) =>
+        document.querySelector('.layer:popover-open [role=dialog]')?.dataset
+          .direction === d,
+      direction,
+    )
+    await calendar
+      .locator('.days[aria-hidden=true]')
+      .waitFor({ state: 'detached' })
+  }
+  await calendar.getByLabel('小时').fill('09')
+  await calendar.getByLabel('分钟').fill('16')
+  await calendar.getByLabel('分钟').press('ArrowUp')
+  await page.mouse.move(6, 6)
+  await shot('closing-calendar')
+  await calendar.screenshot({
+    path: join(work, 'picker.png'),
+    animations: 'disabled',
+  })
+  await calendar.getByRole('button', { name: '确定' }).click()
+  assert.ok((await customTime.inputValue()).endsWith('09:17'))
   const localInput = (seconds) =>
     page.evaluate((value) => {
       const date = new Date(value * 1000)
@@ -527,18 +801,70 @@ try {
         .toISOString()
         .slice(0, 16)
     }, seconds)
-  await customTime.fill(await localInput(clock - 3600))
+  await customTime.fill('2026-02-30 12:34')
   await page.getByText('下一步').click()
+  await see('请输入有效的截止时间')
+  await customTime.fill(await localInput(clock - 3600))
+  // Sample the actual transitions without relying on frame rate or timers.
+  await page.locator('.steps').evaluate(async (steps) => {
+    const line = steps.querySelector('i')
+    const review = line.nextElementSibling
+    const circle = review.querySelector('span')
+    const colors = () =>
+      [
+        getComputedStyle(review).color,
+        getComputedStyle(circle).color,
+        getComputedStyle(circle).backgroundColor,
+        getComputedStyle(circle).borderColor,
+      ].join('|')
+    const before = colors()
+    document.querySelector('.wizard form').requestSubmit()
+    await Promise.resolve()
+    const transitions = steps.getAnimations({ subtree: true })
+    const fill = transitions.find((a) => a.transitionProperty === 'transform')
+    const duration = fill.effect.getTiming().duration
+    // An invisible interpolated shadow can serialize differently from "none".
+    const halo = transitions.find((a) => a.transitionProperty === 'box-shadow')
+    if (!halo || halo.effect.getTiming().delay < duration)
+      throw Error('Review halo starts before the connector finishes')
+    for (const a of transitions) a.currentTime = duration * 0.9
+    if (colors() !== before)
+      throw Error('Review lit early: ' + before + ' -> ' + colors())
+    for (const a of transitions) a.finish()
+    if (colors() === before) throw Error('Review never lit')
+  })
   await see('确认并锁定规则')
-  await page.getByText('返回修改').click()
+  const lockRules = page.getByText('锁定规则并创建抽奖')
+  await page.locator('form [type=checkbox]').check()
+  for (const [error, message] of [
+    ['invalid', '请重启本地抽奖服务'],
+    ['filtersStart', '评论开始时间晚于实际截止时间'],
+  ]) {
+    await page.route(
+      url + '/api/events',
+      (route) => route.fulfill({ status: 400, json: { error } }),
+      { times: 1 },
+    )
+    await lockRules.press('Enter')
+    await see(message)
+    assert.ok(await lockRules.isEnabled())
+  }
+  await page.getByRole('button', { name: '返回修改' }).click()
   await customTime.fill(await localInput(cutoff))
   await page.reload()
-  assert.equal(await customTime.inputValue(), await localInput(cutoff))
+  assert.equal(
+    await customTime.inputValue(),
+    (await localInput(cutoff)).replace('T', ' '),
+  )
   await page.locator('.filters .toggle').click()
   assert.equal(await page.locator('.trust').count(), 0)
   await page.getByLabel('点赞', { exact: true }).check()
   await page.getByLabel('转发', { exact: true }).check()
   await page.getByLabel('关注作者', { exact: true }).check()
+  const timing = page.getByRole('combobox', { name: '关注核验方式' })
+  assert.match(await timing.innerText(), /开奖后核验/)
+  await timing.click()
+  await page.getByRole('option', { name: '开奖前核验' }).click()
   await page.getByLabel('评论', { exact: true }).uncheck()
   assert.equal(
     await page
@@ -546,7 +872,7 @@ try {
       .evaluate(
         (el) =>
           el.disabled &&
-          Array.from(el.querySelectorAll('input,select')).every((field) =>
+          Array.from(el.querySelectorAll('input,button')).every((field) =>
             field.matches(':disabled'),
           ),
       ),
@@ -561,13 +887,48 @@ try {
   await fit()
   await snap('interactions-only')
   await page.getByLabel('评论', { exact: true }).check()
-  await page.getByLabel('评论范围').selectOption('all')
+  const scope = page.getByRole('combobox', { name: '评论范围' })
+  await scope.click()
+  await shot('rules-menu-mobile')
+  await page.getByRole('option', { name: '一级评论和楼中楼' }).click()
+  await page.getByRole('button', { name: '选择参与开始时间' }).click()
+  await page.getByRole('dialog', { name: '参与开始时间' }).waitFor()
+  await shot('rules-calendar-mobile')
+  await page.keyboard.press('Escape')
   await fit()
   await page.setViewportSize({ width: 1200, height: 920 })
   await page.getByPlaceholder('输入关键词').fill('抽奖')
-  await page.locator('.filters select').last().selectOption('3')
+  const level = page.getByRole('combobox', { name: '最低用户等级' })
+  await level.click()
+  for (let i = 0; i < 3; i++) await level.press('ArrowDown')
+  await level.press('Enter')
+  assert.equal(await level.innerText(), 'LV3')
+  const start = page.getByRole('textbox', { name: '参与开始时间' })
+  await start.fill(await localInput(cutoff + 3600))
+  await page.getByPlaceholder('输入排除词').fill('抽')
+  await page.getByLabel(/评论最少字数/).fill('10')
+  await page.getByLabel(/评论最多字数/).fill('5')
+  const excluded = page.getByPlaceholder('多个 UID 用逗号分隔')
+  await excluded.fill('70,abc')
+  await page.locator('.filters .toggle').click()
+  await page.getByText('下一步').click()
+  await see('评论开始时间不能晚于参与截止时间')
+  await see('必含关键词中包含了排除词')
+  await see('最多字数不能小于最少字数')
+  await see('第 2 个 UID 无效')
+  assert.ok(await start.evaluate((el) => el === document.activeElement))
+  await snap('rules-errors')
+  await page.getByLabel(/评论最少字数/).fill('')
+  await see('请填写 0 至 90,000 的整数')
+  await excluded.fill(Array.from({ length: 101 }, (_, i) => i + 1).join(','))
+  await see('最多排除 100 个 UID，请移除 1 个')
+  await page.getByRole('button', { name: '清除参与开始时间' }).click()
+  await page.getByPlaceholder('输入排除词').fill('')
+  await page.getByLabel(/评论最少字数/).fill('0')
+  await page.getByLabel(/评论最多字数/).fill('0')
   await page.getByLabel('仅限大会员').check()
   await page.getByPlaceholder('多个 UID 用逗号分隔').fill('70，71')
+  assert.equal(await page.locator('.filters .field-error').count(), 0)
   await snap('rules')
   await page.locator('.filters .toggle').click()
   await page
@@ -585,7 +946,66 @@ try {
   await page.locator('form [type=checkbox]').check()
   await page.getByText('锁定规则并创建抽奖').click()
   await see('预览参与名单')
-  await see('复制平台和链接')
+  const moreActions = page.getByRole('button', { name: '更多操作' })
+  const share = page.getByRole('button', { name: '分享活动', exact: true })
+  const pinComment = page.getByRole('button', { name: '置顶公示', exact: true })
+  const manual = page.getByRole('button', { name: '手动导入名单', exact: true })
+  const checkActionsPosition = async () => {
+    const menu = await page.locator('#draw-actions:popover-open').boundingBox()
+    const trigger = await page
+      .locator('[popovertarget="draw-actions"]')
+      .boundingBox()
+    assert.ok(Math.abs(menu.x + menu.width - trigger.x - trigger.width) < 2)
+    assert.ok(
+      menu.y >= trigger.y + trigger.height &&
+        menu.y < trigger.y + trigger.height + 12,
+    )
+  }
+  const openActions = async () => {
+    await moreActions.click()
+    await page.locator('#draw-actions:popover-open').waitFor()
+    await checkActionsPosition()
+  }
+  const escapeDialog = async () => {
+    await page.keyboard.press('Escape')
+    await page.locator('dialog[open]').waitFor({ state: 'hidden' })
+  }
+  assert.equal(
+    await page
+      .locator('dialog[open], .meta details[open], :popover-open')
+      .count(),
+    0,
+  )
+  for (const width of [1440, 1024, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 })
+    await fit()
+    await snap('manage-' + width)
+  }
+  await page.locator('.language').click()
+  await page.getByTitle('Toggle dark mode').click()
+  await see('Preview participants')
+  await page.getByRole('button', { name: 'More actions' }).press('Enter')
+  await see('Postpone confirmation')
+  await checkActionsPosition()
+  await fit()
+  await snap('manage-menu-dark')
+  await page.keyboard.press('Escape')
+  await page
+    .getByRole('button', { name: 'Import records manually' })
+    .press('Enter')
+  await see('Additional JSON fields required')
+  await fit()
+  await escapeDialog()
+  await page.getByTitle('Toggle dark mode').click()
+  await page.locator('.language').click()
+  await page.setViewportSize({ width: 1200, height: 900 })
+  await openActions()
+  await snap('manage-menu')
+  await page.keyboard.press('Escape')
+  await share.press('Enter')
+  await see('复制分享文案')
+  await see('这是本机链接')
+  await snap('announcement')
   assert.equal(await page.getByText('原帖抽奖公告').count(), 0)
   assert.equal(await page.getByText('名单提交截止').count(), 0)
   assert.equal(await page.getByText('复制活动链接').count(), 0)
@@ -594,6 +1014,11 @@ try {
     2,
   )
   assert.equal(await page.getByText('复制置顶评论').count(), 0)
+  await escapeDialog()
+  assert.ok(await share.evaluate((button) => document.activeElement === button))
+  await page.locator('.meta summary').first().click()
+  await see('发表评论或楼中楼回复')
+  await page.locator('.meta summary').first().click()
   const draw = await (await fetch(url + '/api/events')).json()
   assert.deepEqual(draw[0].rules, fixtureRules)
   assert.equal(draw[0].round, 0)
@@ -612,23 +1037,12 @@ try {
   await page.getByRole('tooltip').waitFor()
   await page.keyboard.press('Escape')
   await page.getByRole('tooltip').waitFor({ state: 'hidden' })
-  await page.locator('.announcements summary').first().click()
-  await page.waitForFunction(
-    () =>
-      getComputedStyle(
-        document.querySelector('.announcements details'),
-        '::details-content',
-      ).opacity === '1',
-  )
-  await snap('announcement')
-  await page.locator('.announcements summary').first().click()
-  await page.waitForFunction(
-    () =>
-      getComputedStyle(
-        document.querySelector('.announcements details'),
-        '::details-content',
-      ).blockSize === '0px',
-  )
+  await page
+    .getByRole('textbox', { name: '搜索 UID' })
+    .fill('999999999999999999')
+  await see('没有匹配记录')
+  await page.getByRole('textbox', { name: '搜索 UID' }).clear()
+  await see('123456789012345678')
   for (const width of [1440, 820, 390, 320, 1200]) {
     await page.setViewportSize({ width, height: 900 })
     await fit()
@@ -644,6 +1058,7 @@ try {
   await page.locator('[type=checkbox]').check()
   await page.getByText('确认名单并开始开奖').click()
   await page.getByRole('button', { name: '保存快照' }).waitFor()
+  await pinComment.click()
   await see('复制置顶评论')
   const frozen = await (await fetch(url + '/api/events/' + draw[0].id)).json()
   const notes = notices(frozen, url)
@@ -652,6 +1067,7 @@ try {
   ])
   await see('FreeTSA 时间戳已验证')
   await see('不发布也会自动开奖')
+  await escapeDialog()
   assert.equal(await page.getByRole('timer').innerText(), '10:02')
   await snap('frozen')
   await page.clock.setFixedTime(new Date((clock + 60) * 1000))
@@ -664,8 +1080,14 @@ try {
   assert.equal(await page.locator('.notice-check').count(), 0)
   assert.equal(frozen.snapshot.entries.length, 2)
   assert.equal(frozen.snapshot.entries[0].text, undefined)
+  await openActions()
+  assert.equal(
+    await page.locator('#draw-actions').getByText('追加奖品').count(),
+    0,
+  )
   await page.getByText('查看观众页').click()
-  await see('核对 B 站公示')
+  await see('独立比对评论记录')
+  assert.equal(await page.locator('.notice-check').count(), 0)
   assert.equal(await page.locator('.announcements').count(), 0)
   await shot('readme-frozen')
   await snap('public')
@@ -676,22 +1098,18 @@ try {
     await page.locator('details[open] .row b').first().innerText(),
     '2',
   )
+  await openActions()
   await page.getByText('返回管理页').click()
+  await pinComment.click()
   await see('复制置顶评论')
+  await escapeDialog()
   await page.goto(drawURL(frozen, url))
   await page.waitForURL(drawURL(frozen, url))
   await page.reload()
   await page.locator('nav a.active[href="/draws"]').waitFor()
   assert.equal(page.url(), drawURL(frozen, url))
   await page.getByRole('button', { name: '保存快照' }).waitFor()
-  await page.locator('.notice-check summary').click()
-  await page.locator('textarea[data-kind=post]').fill(notes.post)
-  await page.locator('textarea[data-kind=comment]').fill(notes.comment)
-  assert.equal(await page.locator('.notice-check .full').count(), 2)
-  await page
-    .locator('textarea[data-kind=comment]')
-    .fill(notes.comment.replace('人数 2', '人数 3'))
-  await see('公示核对未通过')
+  assert.equal(await page.locator('.notice-check').count(), 0)
   await page.goto(url + '/draw/' + frozen.id + '#' + 'a'.repeat(64))
   await see('服务返回的数据与本地承诺不符')
   await page.locator('nav a[href="/draws"]').click()
@@ -711,6 +1129,7 @@ try {
   )
   await page.goto(drawURL(proof, url))
   await see('本机已验证签名、名单哈希和中奖排名')
+  assert.equal(await page.locator('.notice-check').count(), 0)
   const downloadProof = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出证明' }).click()
   const exported = await (await downloadProof).path()
@@ -761,6 +1180,15 @@ try {
     buffer: Buffer.from(JSON.stringify(frozen)),
   })
   await see('快照核对通过')
+  await see('核对 B 站公示')
+  await page.locator('.notice-check summary').click()
+  await page.locator('textarea[data-kind=post]').fill(notes.post)
+  await page.locator('textarea[data-kind=comment]').fill(notes.comment)
+  assert.equal(await page.locator('.notice-check .full').count(), 2)
+  await page
+    .locator('textarea[data-kind=comment]')
+    .fill(notes.comment.replace('人数 2', '人数 3'))
+  await see('公示核对未通过')
   await page.locator('label.text.upload input').setInputFiles({
     name: 'earlier.json',
     mimeType: 'application/json',
@@ -825,6 +1253,9 @@ try {
   assert.equal(instant.rules.cutoff, clock)
   assert.equal(instant.registered, clock)
   assert.equal(instant.rules.prize, '')
+  assert.deepEqual(instant.rules.timing, { mode: 'quick', seconds: 30 })
+  await see('确认名单后约 30 秒')
+  await see('快速开奖')
   await see('抽取 1 人')
   assert.equal(
     await page.getByText('获取参与名单', { exact: true }).isDisabled(),
@@ -833,23 +1264,38 @@ try {
   clock++
   await page.clock.setFixedTime(new Date(clock * 1000))
   await see('等待提交名单')
-  await page.locator('.announcements summary').first().click()
+  await share.click()
+  await see('复制分享文案')
+  await escapeDialog()
   assert.equal(await page.locator('.palette').count(), 0)
-  await page.route('https://api.bilibili.com/**', (r) =>
-    r.fulfill({
-      json: {
-        code: 0,
-        data: r.request().url().includes('/view?')
-          ? { aid: 123 }
-          : {
-              page: { count: 1, num: 1 },
-              replies: [
-                { mid: 123, rpid_str: '123456789012345678', ctime: 1700000000 },
-              ],
-            },
-      },
-    }),
-  )
+  let truncated = true
+  await page.route('https://api.bilibili.com/**', (r) => {
+    const path = new URL(r.request().url()).pathname
+    const data = path.endsWith('/nav')
+      ? {
+          wbi_img: {
+            img_url: 'https://example.org/' + 'a'.repeat(32) + '.png',
+            sub_url: 'https://example.org/' + 'b'.repeat(32) + '.png',
+          },
+        }
+      : path.endsWith('/view')
+        ? { aid: 123 }
+        : {
+            cursor: { all_count: truncated ? 2 : 1, is_end: true },
+            replies: [
+              {
+                mid: 123,
+                rpid_str: '123456789012345678',
+                ctime: 1700000000,
+                rcount: 0,
+              },
+            ],
+          }
+    return r.fulfill({ json: { code: 0, data } })
+  })
+  await page.getByText('获取参与名单', { exact: true }).click()
+  await see('未能读全一级评论')
+  truncated = false
   await page.getByText('获取参与名单', { exact: true }).click()
   await see('123456789012345678')
   await see('确认名单并开始开奖')
@@ -865,20 +1311,43 @@ try {
   await page.locator('.extra input[type=number]').fill('2')
   await page.getByText('添加奖品', { exact: true }).click()
   await page.locator('.extra .remove').last().click()
+  await page.getByRole('button', { name: '自定义时长' }).click()
+  await waitMinutes.fill('1')
+  await waitSeconds.fill('15')
+  const reserves = page.locator('#reserves')
+  await reserves.fill('998')
+  await page.getByText('下一步').click()
+  await see('中奖与候补合计最多 1,000 个，请减少 1 个名额')
+  await reserves.fill('0')
+  assert.equal(await page.locator('.reserves .field-error').count(), 0)
+  const firstSlot = await page.locator('#count-0').boundingBox()
+  const secondSlot = await page.locator('#count-1').boundingBox()
+  assert.equal(firstSlot.x, secondSlot.x)
   await fit()
   await snap('multi-create')
   await page.getByText('下一步').click()
   await see('#2–3')
+  assert.equal(
+    await page
+      .locator('.steps')
+      .evaluate((el) => el.getAnimations({ subtree: true }).length),
+    0,
+  )
   await fit()
   await page.locator('form [type=checkbox]').check()
   await page.getByText('锁定规则并创建抽奖').click()
-  await see('延期或追加奖品')
+  await moreActions.waitFor()
   const multi = (await (await fetch(url + '/api/events')).json())[0]
   assert.equal(multi.rules.count, 3)
+  assert.deepEqual(multi.rules.timing, { mode: 'quick', seconds: 75 })
+  await see('确认名单后约 1 分钟 15 秒')
+  await see('快速开奖')
   clock += 2
   await page.clock.setFixedTime(new Date(clock * 1000))
   await see('等待提交名单')
-  await page.getByText('手动导入名单').click()
+  await manual.click()
+  await see('CSV 表头')
+  await snap('import-mobile')
   await page.locator('.collect input[type=file]').setInputFiles({
     name: 'preview.csv',
     mimeType: 'text/csv',
@@ -889,30 +1358,40 @@ try {
   await see('入选 3')
   await page.locator('.collect [type=checkbox]').check()
   const changeForm = page.locator('.amend')
-  await changeForm.locator('summary').click()
-  await changeForm.getByLabel(/最早确认/).fill(await localInput(clock + 3600))
+  await openActions()
+  await page.getByRole('button', { name: '推迟名单确认' }).click()
+  await changeForm.getByRole('button', { name: /选择最早确认/ }).click()
+  await changeForm.locator('.calendar').waitFor()
+  await page.keyboard.press('Escape')
+  await changeForm.locator('.calendar').waitFor({ state: 'hidden' })
+  await changeForm.waitFor()
+  await changeForm
+    .getByRole('textbox', { name: /最早确认/ })
+    .fill(await localInput(clock + 3600))
   await changeForm.getByLabel(/变更原因/).fill('出差，延后确认')
   await changeForm.getByText('确认并公开变更').click()
   await see('已延期')
   assert.equal(await page.locator('.collect [type=checkbox]').count(), 0)
-  await changeForm.locator('summary').click()
-  await changeForm.getByText('追加奖品', { exact: true }).click()
+  await openActions()
+  await page.getByRole('button', { name: '追加奖品' }).click()
   await changeForm.getByLabel(/奖品名称/).fill('贴纸')
   await changeForm.getByLabel(/变更原因/).fill('感谢支持')
   await fit()
   await snap('multi-amend')
   await changeForm.getByText('确认并公开变更').click()
+  await page.getByRole('button', { name: /奖项与变更.*2/ }).click()
   await see('感谢支持')
   await see('#4')
+  await escapeDialog()
   await see('当前名单还差 1 条')
   await see('入选 3')
   await page.goto(drawURL(multi, url))
   await see('此链接对应较早的规则')
+  assert.equal(await page.locator('.notice-check').count(), 0)
+  await page.getByRole('button', { name: '查看全部变更' }).click()
   await see('出差，延后确认')
+  await escapeDialog()
   assert.equal(await page.locator('.amend').count(), 0)
-  await page.locator('.notice-check summary').click()
-  await page.locator('textarea[data-kind=post]').fill(drawURL(multi, url))
-  await see('匹配变更前的规则')
   await fit()
   await snap('multi-public')
   await page.setViewportSize({ width: 1200, height: 920 })
@@ -939,10 +1418,82 @@ try {
   )
   await snap('proof-reduced')
   await page.goto(url + '/manage/' + draw[0].id)
-  await see('核对 B 站公示')
+  await see('核验信息')
+  assert.equal(await page.locator('.notice-check').count(), 0)
   assert.equal(await page.locator('.announcements').count(), 0)
   await fit()
   await page.waitForURL(url + '/draw/' + draw[0].id)
+  // Keep the review fixture separate from the existing registration test.
+  const hostKey = randomBytes(32).toString('hex')
+  const headers = { authorization: 'Bearer ' + hostKey }
+  const registered = (
+    await plain.inject({
+      method: 'POST',
+      url: '/api/events',
+      headers,
+      payload: reviewRules,
+    })
+  ).json()
+  const path = '/api/events/' + registered.id
+  const lock = await plain.inject({
+    method: 'POST',
+    url: path + '/freeze',
+    headers,
+    payload: { entries: reviewList, rulesHash: registered.rulesHash },
+  })
+  assert.equal(lock.statusCode, 200)
+  reviewClock = atRound(signed.beacon.round) + 1
+  await rank()
+  const ranked = (await plain.inject(path)).json()
+  const order = ranked.result.review.order
+  await page.route(url + path + '**', async (route) => {
+    const response = await route.fetch({
+      url: route.request().url().replace(url, plainURL),
+    })
+    await route.fulfill({ response })
+  })
+  await page.evaluate(
+    ([id, key]) => localStorage.setItem('owner.' + id, key),
+    [registered.id, hostKey],
+  )
+  assert.equal(order[0], '12')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(url + '/manage/' + registered.id)
+  await see('随机排名已生成')
+  assert.equal(await page.getByText('中奖名单', { exact: true }).count(), 0)
+  await fit()
+  await snap('review-start')
+  await page.getByRole('button', { name: '开始核验关注' }).press('Enter')
+  await see('已核验 1 人')
+  await page.getByRole('button', { name: '暂停核验' }).click()
+  await see('继续核验关注')
+  await page.reload()
+  await page.getByRole('button', { name: '继续核验关注' }).click()
+  await see('关注核验已结束')
+  const completed = await verify((await plain.inject(path)).json())
+  assert.deepEqual(completed.result.ranking, order.slice(1, 3))
+  await page.goto(drawURL(completed, url))
+  await page.getByText('查看核验与递补记录').click()
+  await see('未关注，跳过')
+  await see('通过 · 候补 #1')
+  await fit()
+  await snap('review-public')
+  await page.locator('.language').click()
+  await page.getByTitle('Toggle dark mode').click()
+  await see('Follow checks complete')
+  await fit()
+  await snap('review-en')
+  await page.locator('.language').click()
+  await browser.setOffline(true)
+  await page.goto(pathToFileURL(verifierFile).href)
+  await page.locator('.drop input').setInputFiles({
+    name: 'review.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(completed)),
+  })
+  await see('已复算随机排名和递补顺序')
+  await see('关注核验已结束')
+  await browser.setOffline(false)
   await page.goto(url + '/not-found')
   await see('找不到这个页面')
   for (const path of [

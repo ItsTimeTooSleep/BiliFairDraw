@@ -4,6 +4,7 @@ import { Puzzle, Download, CheckCircle2, X } from 'lucide-vue-next'
 import { connected } from './bridge'
 import { origin } from './client'
 import { t } from './ui'
+defineProps<{ hideTrigger?: boolean }>()
 const dialog = ref<HTMLDialogElement>()
 function show() {
   dialog.value?.showModal()
@@ -11,7 +12,7 @@ function show() {
 defineExpose({ show })
 </script>
 <template>
-  <button type="button" class="text install" @click="show">
+  <button v-if="!hideTrigger" type="button" class="text install" @click="show">
     <CheckCircle2 v-if="connected" /><Puzzle v-else />{{
       connected
         ? t('扩展已连接', 'Extension connected')

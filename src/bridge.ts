@@ -1,10 +1,11 @@
 import { ref } from 'vue'
 import { extension, offline } from './client'
-import { capture } from './capture'
+import { capture, reviewFollowers, type SaveFollow } from './capture'
 import { selectComments } from '../core/filters.ts'
 import { type Entry, type Event as Draw, normalize } from '../core/protocol.ts'
 
 export const connected = ref(extension)
+let supportsReview = extension
 const post = (data: object) =>
   window.postMessage({ channel: 'bfd-request-1', ...data }, location.origin)
 if (!offline && !extension) {
@@ -14,8 +15,10 @@ if (!offline && !extension) {
       ev.origin === location.origin &&
       ev.data?.channel === 'bfd-response-1' &&
       ev.data.ready
-    )
+    ) {
       connected.value = true
+      supportsReview = ev.data.followReview === true
+    }
   })
   post({ type: 'ping' })
   window.addEventListener('pageshow', () => post({ type: 'ping' }))
@@ -24,8 +27,13 @@ export async function collect(
   draw: Draw,
   signal: AbortSignal,
   progress: (n: number) => void,
+  save?: SaveFollow,
 ) {
   if (extension) {
+    if (save) {
+      await reviewFollowers(draw, signal, save, progress)
+      return { count: 0, entries: [] }
+    }
     const rows = await capture(
       draw.rules.source,
       signal,
@@ -36,13 +44,15 @@ export async function collect(
     return { count: rows.length, entries: selectComments(rows, draw.rules) }
   }
   if (!connected.value) throw Error('bridge')
+  if (draw.rules.filters?.followMode && !supportsReview)
+    throw Error('updateExtension')
   return new Promise<{ count: number; entries: Entry[] }>((resolve, reject) => {
     const id = crypto.randomUUID(),
       entries: Entry[] = []
     let timer = 0
     function timeout() {
       clearTimeout(timer)
-      timer = window.setTimeout(() => fail('bridge'), 25000)
+      timer = window.setTimeout(() => fail('bridge'), save ? 40000 : 25000)
     }
     function cleanup() {
       clearTimeout(timer)
@@ -57,7 +67,8 @@ export async function collect(
     function cancel() {
       fail('cancel')
     }
-    function receive(ev: MessageEvent) {
+    let saving = false
+    async function receive(ev: MessageEvent) {
       const msg = ev.data
       if (
         ev.source !== window ||
@@ -69,6 +80,28 @@ export async function collect(
       timeout()
       if (msg.error) return fail(msg.error)
       if (Number.isSafeInteger(msg.progress)) progress(msg.progress)
+      if (save) {
+        if (saving) return fail('transfer')
+        if (msg.done) {
+          if (!msg.review) return fail('bridge')
+          cleanup()
+          resolve({ count: 0, entries: [] })
+        } else if (msg.candidate) {
+          saving = true
+          try {
+            const item = await save(msg.candidate.uid, msg.candidate.following)
+            if (!signal.aborted) {
+              timeout()
+              post({ type: 'saved', id, item })
+            }
+          } catch (err) {
+            fail(err instanceof Error ? err.message : 'transfer')
+          } finally {
+            saving = false
+          }
+        }
+        return
+      }
       if (Array.isArray(msg.chunk)) {
         if (entries.length + msg.chunk.length > 100000) return fail('records')
         entries.push(...msg.chunk)
@@ -86,10 +119,10 @@ export async function collect(
             !Number.isSafeInteger(msg.count) ||
             msg.count < msg.total
           )
-            throw Error('partial')
+            throw Error('transfer')
           resolve({ entries: clean, count: msg.count })
         } catch {
-          fail('partial')
+          fail('transfer')
         }
       }
     }
@@ -100,7 +133,8 @@ export async function collect(
     post({
       type: 'collect',
       id,
-      draw: { rules, registered, rulesHash, id: drawId },
+      review: !!save,
+      draw: save ? draw : { rules, registered, rulesHash, id: drawId },
     })
   })
 }

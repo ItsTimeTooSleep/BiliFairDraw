@@ -1,7 +1,7 @@
 /// <reference types="chrome" />
-import { capture } from './capture.ts'
+import { capture, captureError, reviewFollowers } from './capture.ts'
 import { selectComments } from '../core/filters.ts'
-import { register } from '../core/protocol.ts'
+import { register, verify, type FollowCheck } from '../core/protocol.ts'
 
 declare const CLOUD: string
 declare const ALLOWED: string[]
@@ -23,13 +23,51 @@ chrome.runtime.onConnect.addListener((port) => {
   const controller = new AbortController()
   port.onDisconnect.addListener(() => controller.abort())
   let started = false
+  let acknowledge: ((item: FollowCheck) => void) | undefined
   port.onMessage.addListener(async (request) => {
+    if (acknowledge && request.saved) {
+      acknowledge(request.saved)
+      return
+    }
     if (started) return
     started = true
     function send(message: unknown) {
       if (!controller.signal.aborted) port.postMessage(message)
     }
     try {
+      if (request.review) {
+        // Only check the next candidate of a verified draw. No arbitrary UID
+        // or host credential is accepted from the website.
+        const draw = await verify(request.review)
+        await reviewFollowers(
+          draw,
+          controller.signal,
+          (uid, following) =>
+            new Promise((resolve, reject) => {
+              const close = () => {
+                acknowledge = undefined
+                clearTimeout(timer)
+                controller.signal.removeEventListener('abort', cancel)
+              }
+              const cancel = () => {
+                close()
+                reject(Error('bridge'))
+              }
+              const timer = setTimeout(cancel, 25000)
+              acknowledge = (item) => {
+                close()
+                resolve(item)
+              }
+              controller.signal.addEventListener('abort', cancel, {
+                once: true,
+              })
+              send({ candidate: { uid, following } })
+            }),
+          (n) => send({ progress: n }),
+        )
+        send({ done: true, review: true })
+        return
+      }
       const event = register(request.rules, request.registered)
       if (event.id !== request.id || event.rulesHash !== request.rulesHash)
         throw Error('mismatch')
@@ -45,20 +83,7 @@ chrome.runtime.onConnect.addListener((port) => {
         send({ chunk: entries.slice(offset, offset + 1000) })
       send({ done: true, count: rows.length, total: entries.length })
     } catch (e) {
-      send({
-        error:
-          e instanceof Error &&
-          [
-            'metadata',
-            'author',
-            'emptySource',
-            'partial',
-            'mismatch',
-            'records',
-          ].includes(e.message)
-            ? e.message
-            : 'capture',
-      })
+      send({ error: captureError(e) })
     }
   })
 })

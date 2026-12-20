@@ -9,7 +9,11 @@ if (ALLOWED.includes(location.origin) && window === top) {
       if (ev.isTrusted && ev.target instanceof Element) {
         const button = ev.target.closest('button[data-bfd-source]')
         gesture = button
-          ? { source: button.dataset.bfdSource, at: performance.now() }
+          ? {
+              source: button.dataset.bfdSource,
+              review: button.hasAttribute('data-bfd-review'),
+              at: performance.now(),
+            }
           : undefined
       }
     },
@@ -30,16 +34,21 @@ if (ALLOWED.includes(location.origin) && window === top) {
     )
       return
     if (data.type === 'ping') {
-      if (chrome.runtime?.id) reply({ ready: true })
+      if (chrome.runtime?.id) reply({ ready: true, followReview: true })
       return
     }
     if (data.type === 'cancel' && active?.id === data.id) {
       stop()
       return
     }
+    if (data.type === 'saved' && active?.id === data.id && active.review) {
+      active.port.postMessage({ saved: data.item })
+      return
+    }
     if (
       data.type !== 'collect' ||
       !gesture ||
+      gesture.review !== (data.review === true) ||
       performance.now() - gesture.at > 1200 ||
       data.draw?.rules?.source !== gesture.source
     )
@@ -52,7 +61,7 @@ if (ALLOWED.includes(location.origin) && window === top) {
     }
     try {
       const port = chrome.runtime.connect({ name: 'bfd-collect-v1' })
-      active = { id, port }
+      active = { id, port, review: data.review === true }
       port.onDisconnect.addListener(() => {
         if (active?.port === port) {
           active = undefined
@@ -64,7 +73,7 @@ if (ALLOWED.includes(location.origin) && window === top) {
         reply({ ...message, id })
         if (message.done || message.error) stop()
       })
-      port.postMessage(data.draw)
+      port.postMessage(active.review ? { review: data.draw } : data.draw)
     } catch {
       stop()
       reply({ id, error: 'bridge' })

@@ -20,6 +20,7 @@ import { example } from '../core/example.ts'
 import { t, error, busy } from './ui'
 import Result from './Result.vue'
 import ChangeHistory from './ChangeHistory.vue'
+import { timingLabel } from './drawTiming'
 import PrizeSummary from './PrizeSummary.vue'
 import NoticeCheck from './NoticeCheck.vue'
 const event = shallowRef<Draw>(),
@@ -32,7 +33,7 @@ const event = shallowRef<Draw>(),
   drag = ref(false)
 let input: Draw | undefined
 async function read(f: File) {
-  check(f.size < 12000000)
+  check(f.size < 40000000)
   return JSON.parse(await f.text())
 }
 async function load(f?: File, sample = false) {
@@ -67,8 +68,10 @@ async function run() {
     if (!input.result) {
       const original = await validate(input)
       check(original.snapshot)
-      if (prior.value)
+      if (prior.value) {
+        check(!prior.value.result, 'changed')
         check(hash(original) === hash(await validate(prior.value)), 'changed')
+      }
       snapshot.value = original
       message.value = t(
         '快照核对通过。请导入开奖证明以复算中奖结果。',
@@ -96,8 +99,9 @@ async function choose(e: Event, early = false) {
   busy.value = true
   try {
     const earlier = await read(f)
-    await validate(earlier)
-    check(earlier.snapshot && !earlier.result)
+    if (earlier.result) await verify(earlier)
+    else await validate(earlier)
+    check(earlier.snapshot && (!earlier.result || earlier.result.review))
     prior.value = earlier
     pin.value = f.name
     await run()
@@ -108,8 +112,8 @@ async function choose(e: Event, early = false) {
     snapshot.value = undefined
     failed.value = true
     message.value = t(
-      '请提供开奖前保存的冻结快照。',
-      'Choose a pre-draw frozen snapshot.',
+      '请提供冻结快照或先前保存的关注核验证明。',
+      'Choose a frozen snapshot or an earlier follow check proof.',
     )
   } finally {
     busy.value = false
@@ -144,7 +148,10 @@ async function choose(e: Event, early = false) {
         <label class="text upload"
           ><FileJson />{{
             pin ||
-            t('对照早期快照（可选）', 'Compare earlier snapshot (optional)')
+            t(
+              '对照早期快照或核验记录（可选）',
+              'Compare a snapshot or earlier checks (optional)',
+            )
           }}<input
             type="file"
             accept=".json"
@@ -178,7 +185,7 @@ async function choose(e: Event, early = false) {
       </p>
       <p v-if="snapshot?.snapshot" class="muted">
         {{ t('FreeTSA 时间戳已验证', 'FreeTSA timestamp verified') }} · drand
-        quicknet #{{ snapshot.round }}
+        quicknet #{{ snapshot.round }} · {{ timingLabel(snapshot.rules) }}
       </p>
       <template v-if="snapshot">
         <PrizeSummary :rules="snapshot.rules" />
@@ -194,8 +201,10 @@ async function choose(e: Event, early = false) {
             )
           }}
         </p>
-        <Result :event="event" :pinned="!!prior"
-      /></template>
+        <Result :event="event" :pinned="!!prior">
+          <template #notice><NoticeCheck :event="event" /></template>
+        </Result>
+      </template>
     </section>
     <aside class="panel body">
       <h2><ShieldCheck />{{ t('验证范围', 'Verification scope') }}</h2>
@@ -221,8 +230,8 @@ async function choose(e: Event, early = false) {
       <p class="muted">
         {{
           t(
-            '按公示规则对每条入选记录重新评分排序，逐个核对结果。',
-            'Recalculate every entry score and compare winners and reserves in order.',
+            '按规则复算排名与递补顺序。主办方报告的关注状态需独立核实。',
+            'Replay ranking and substitutions. Check host-reported follow status independently.',
           )
         }}
       </p>
