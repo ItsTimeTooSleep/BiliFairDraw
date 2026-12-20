@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 531 26" width="531" height="26" font-family="system-ui, sans-serif" font-size="12" font-weight="600" text-anchor="middle">
+  <title>AGPL v3 · drand quicknet · FreeTSA RFC 3161 · Manifest V3</title>
+  <g transform="translate(0 0)">
+    <rect width="123" height="26" rx="7" fill="#482f2b"/>
+    <path d="M58 0h58q7 0 7 7v12q0 7-7 7h-58z" fill="#ff9384"/>
+    <text x="29" y="17.5" fill="#fffaf1">license</text>
+    <text x="90.5" y="17.5" fill="#392523">AGPL v3</text>
+  </g>
+  <g transform="translate(132 0)">
+    <rect width="124" height="26" rx="7" fill="#482f2b"/>
+    <path d="M53 0h64q7 0 7 7v12q0 7-7 7h-64z" fill="#83dfce"/>
+    <text x="26.5" y="17.5" fill="#fffaf1">drand</text>
+    <text x="88.5" y="17.5" fill="#392523">quicknet</text>
+  </g>
+  <g transform="translate(265 0)">
+    <rect width="141" height="26" rx="7" fill="#482f2b"/>
+    <path d="M68 0h66q7 0 7 7v12q0 7-7 7h-66z" fill="#ffda73"/>
+    <text x="34" y="17.5" fill="#fffaf1">FreeTSA</text>
+    <text x="104.5" y="17.5" fill="#392523">RFC 3161</text>
+  </g>
+  <g transform="translate(415 0)">
+    <rect width="116" height="26" rx="7" fill="#482f2b"/>
+    <path d="M74 0h35q7 0 7 7v12q0 7-7 7h-35z" fill="#fec1a1"/>
+    <text x="37" y="17.5" fill="#fffaf1">extension</text>
+    <text x="95" y="17.5" fill="#392523">MV3</text>
+  </g>
+</svg>

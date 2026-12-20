@@ -1,0 +1,63 @@
+import type { Comment } from '../core/filters.ts'
+import { check, normalize, type Entry } from '../core/protocol.ts'
+export const extension = location.protocol === 'chrome-extension:'
+export const offline = import.meta.env.MODE === 'offline'
+export const origin = extension
+  ? (await (await fetch('./cloud.json')).json()).origin
+  : location.origin
+export const verifierUrl = origin + '/downloads/BiliFairDraw-Verifier.zip'
+export async function request<T>(
+  path: string,
+  body?: unknown,
+  key?: string,
+  invite?: string,
+): Promise<T> {
+  if (offline) throw Error('offline')
+  const res = await fetch(origin + '/api/' + path, {
+    method: body ? 'POST' : 'GET',
+    headers: {
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+      ...(key ? { Authorization: 'Bearer ' + key } : {}),
+      ...(invite ? { 'X-Invite': invite } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(20000),
+  })
+  if (!res.ok)
+    throw Error(
+      (
+        {
+          503: 'timestamp',
+          403: 'forbidden',
+          409: path === 'events' ? 'duplicate' : 'locked',
+          404: 'missing',
+          400: 'invalid',
+        } as Record<number, string>
+      )[res.status] || 'network',
+    )
+  return res.json()
+}
+export function exportFile(name: string, x: unknown) {
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(
+    new Blob([JSON.stringify(x, null, 2)], { type: 'application/json' }),
+  )
+  link.download = name + '.json'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+}
+export function parseRecords(text: string): Comment[] {
+  const clean = text.trim().replace(/^\uFEFF/, '')
+  const rows = clean.startsWith('[')
+    ? JSON.parse(clean)
+    : clean
+        .split(/\r?\n/)
+        .filter((v, i) => v.trim() && (i !== 0 || v.trim() !== 'uid,id,time'))
+        .map((line) => {
+          const parts = line.split(',').map((s) => s.trim())
+          check(parts.length === 3, 'records')
+          return { uid: parts[0], id: parts[1], time: Number(parts[2]) }
+        })
+  normalize(rows, Number.MAX_SAFE_INTEGER)
+  return rows
+}

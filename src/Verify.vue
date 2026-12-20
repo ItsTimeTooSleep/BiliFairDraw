@@ -1,0 +1,231 @@
+<script setup lang="ts">
+import { shallowRef, ref } from 'vue'
+import {
+  FileCheck2,
+  Upload,
+  ShieldCheck,
+  Play,
+  FileJson,
+  ArrowRight,
+  Download,
+} from 'lucide-vue-next'
+import {
+  verify,
+  hash,
+  validate,
+  check,
+  type Event as Draw,
+} from '../core/protocol.ts'
+import { example } from '../core/example.ts'
+import { t, error, busy } from './ui'
+import Result from './Result.vue'
+import ChangeHistory from './ChangeHistory.vue'
+import PrizeSummary from './PrizeSummary.vue'
+import NoticeCheck from './NoticeCheck.vue'
+const event = shallowRef<Draw>(),
+  snapshot = shallowRef<Draw>(),
+  prior = shallowRef<Draw>(),
+  pin = ref(''),
+  failed = ref(false),
+  demo = ref(false),
+  message = ref(''),
+  drag = ref(false)
+let input: Draw | undefined
+async function read(f: File) {
+  check(f.size < 12000000)
+  return JSON.parse(await f.text())
+}
+async function load(f?: File, sample = false) {
+  if (busy.value) return
+  busy.value = true
+  event.value = undefined
+  snapshot.value = undefined
+  failed.value = false
+  message.value = ''
+  demo.value = sample
+  input = undefined
+  try {
+    if (sample) {
+      prior.value = undefined
+      pin.value = ''
+    }
+    input = sample ? await example() : await read(f!)
+    await run()
+  } catch {
+    failed.value = true
+  } finally {
+    busy.value = false
+  }
+}
+async function run() {
+  event.value = undefined
+  snapshot.value = undefined
+  failed.value = false
+  message.value = ''
+  if (!input) return
+  try {
+    if (!input.result) {
+      const original = await validate(input)
+      check(original.snapshot)
+      if (prior.value)
+        check(hash(original) === hash(await validate(prior.value)), 'changed')
+      snapshot.value = original
+      message.value = t(
+        '快照核对通过。请导入开奖证明以复算中奖结果。',
+        'Snapshot hash matches. Load a signed proof to verify the result.',
+      )
+      return
+    }
+    event.value = await verify(input, prior.value)
+  } catch (e: any) {
+    failed.value = true
+    if (['changed', 'unavailable'].includes(e.message)) message.value = error(e)
+  }
+}
+function drop(e: DragEvent) {
+  drag.value = false
+  const file = e.dataTransfer?.files[0]
+  if (file) load(file)
+}
+async function choose(e: Event, early = false) {
+  const el = e.target as HTMLInputElement,
+    f = el.files?.[0]
+  el.value = ''
+  if (!f || busy.value) return
+  if (!early) return load(f)
+  busy.value = true
+  try {
+    const earlier = await read(f)
+    await validate(earlier)
+    check(earlier.snapshot && !earlier.result)
+    prior.value = earlier
+    pin.value = f.name
+    await run()
+  } catch {
+    prior.value = undefined
+    pin.value = ''
+    event.value = undefined
+    snapshot.value = undefined
+    failed.value = true
+    message.value = t(
+      '请提供开奖前保存的冻结快照。',
+      'Choose a pre-draw frozen snapshot.',
+    )
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+<template>
+  <div class="layout">
+    <section class="panel body">
+      <h2>
+        <span class="symbol"><FileCheck2 /></span
+        >{{ t('验证开奖证明', 'Verify a proof') }}
+      </h2>
+      <label
+        class="drop upload"
+        :class="{ drag }"
+        @dragover.prevent="drag = true"
+        @dragleave.prevent="drag = false"
+        @drop.prevent="drop"
+      >
+        <Upload :size="30" /><b>{{
+          t('选择或拖入证明文件', 'Choose or drop a proof file')
+        }}</b
+        ><small>BiliFairDraw · JSON</small
+        ><input
+          type="file"
+          accept=".json"
+          @change="choose($event)"
+          :disabled="busy"
+      /></label>
+      <div class="line spread">
+        <label class="text upload"
+          ><FileJson />{{
+            pin ||
+            t('对照早期快照（可选）', 'Compare earlier snapshot (optional)')
+          }}<input
+            type="file"
+            accept=".json"
+            @change="choose($event, true)"
+            :disabled="busy" /></label
+        ><button
+          v-if="pin"
+          class="text"
+          @click="
+            () => {
+              pin = ''
+              prior = undefined
+              run()
+            }
+          "
+        >
+          {{ t('移除', 'Clear') }}</button
+        ><button class="text" :disabled="busy" @click="load(undefined, true)">
+          <Play />{{ t('体验示例', 'Try example') }}
+        </button>
+      </div>
+      <p v-if="busy">{{ t('正在复算…', 'Verifying…') }}</p>
+      <p v-if="failed || message" :class="failed ? 'warning' : 'success'">
+        {{
+          message ||
+          t(
+            '验证未通过。请检查文件格式、名单、随机轮次及排名是否与原始记录一致。',
+            'Verification failed. Check file format, participant list, round and ranking.',
+          )
+        }}
+      </p>
+      <p v-if="snapshot?.snapshot" class="muted">
+        {{ t('FreeTSA 时间戳已验证', 'FreeTSA timestamp verified') }} · drand
+        quicknet #{{ snapshot.round }}
+      </p>
+      <template v-if="snapshot">
+        <PrizeSummary :rules="snapshot.rules" />
+        <ChangeHistory :event="snapshot" />
+        <NoticeCheck :event="snapshot" />
+      </template>
+      <template v-if="event"
+        ><p v-if="demo" class="tag">
+          {{
+            t(
+              '演示 · 虚构名单、真实时间戳与公共随机数',
+              'Demo · Synthetic entries with a real timestamp and beacon',
+            )
+          }}
+        </p>
+        <Result :event="event" :pinned="!!prior"
+      /></template>
+    </section>
+    <aside class="panel body">
+      <h2><ShieldCheck />{{ t('验证范围', 'Verification scope') }}</h2>
+      <h3>{{ t('01　规则和名单', '01　Rules and list') }}</h3>
+      <p class="muted">
+        {{
+          t(
+            '重算规则和名单哈希，可与原帖、置顶评论或开奖前的快照核对。',
+            'Check hashes against the original post, pinned comment or a pre-draw snapshot.',
+          )
+        }}
+      </p>
+      <h3>{{ t('02　公共随机数', '02　Randomness') }}</h3>
+      <p class="muted">
+        {{
+          t(
+            '先验证 FreeTSA 时间戳，再核对开奖轮次与 quicknet 签名。',
+            'Verify the FreeTSA timestamp first. Then check the round and quicknet signature.',
+          )
+        }}
+      </p>
+      <h3>{{ t('03　中奖与候补', '03　Final ranking') }}</h3>
+      <p class="muted">
+        {{
+          t(
+            '按公示规则对每条入选记录重新评分排序，逐个核对结果。',
+            'Recalculate every entry score and compare winners and reserves in order.',
+          )
+        }}
+      </p>
+    </aside>
+  </div>
+</template>

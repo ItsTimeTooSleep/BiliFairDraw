@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="158" height="48" viewBox="0 0 158 48">
+  <title>安装扩展</title>
+  <rect x="2" y="4" width="154" height="43" rx="14" fill="#482f2b"/>
+  <rect x="2" y="1.5" width="154" height="42" rx="14" fill="#ffdd7e" stroke="#482f2b" stroke-width="2"/>
+  <g transform="translate(15 12) scale(.82)" stroke="#482f2b" stroke-linejoin="round" stroke-width="2.2" fill="none"><path d="M4 5h6a3 3 0 1 1 5 0h5v6a3 3 0 1 0 0 5v5H4v-5a3 3 0 1 0 0-5Z"/></g>
+  <text x="44" y="29" font-family="system-ui, 'Microsoft YaHei', sans-serif" font-size="17" font-weight="700" fill="#392523">安装扩展</text>
+  <path d="M124 22h13m-6-6 6 6-6 6" stroke="#482f2b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>

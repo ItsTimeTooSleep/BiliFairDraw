@@ -1,0 +1,51 @@
+:root {
+  font-family:
+    'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC',
+    sans-serif;
+  color-scheme: light;
+  --brand: #f46461;
+  --headline: #eb5555;
+  --a: #ac3537;
+  --b: var(--brand);
+  --btn: #ff7770;
+  --ink: #392b2a;
+  --muted: #715e57;
+  --faint: #836f67;
+  --surface: #fffbf3;
+  --bg: var(--surface);
+  --paper: #fffefa;
+  --minor: #fff7ec;
+  --field: #fff;
+  --border: #ecdccd;
+  --edge: #dec3ad;
+  --wash: #ffebe2;
+  --story-pink: #fff0e9;
+  --story-yellow: #fff5d9;
+  --outline: #492f2b;
+  --line: #66473b;
+  --shadow: 0 4px 0 #efdfca;
+  --ok: #227050;
+  --warn: #925009;
+}
+:root.dark {
+  color-scheme: dark;
+  --ink: #fff8ef;
+  --muted: #e7cfc4;
+  --faint: #c6aca1;
+  --surface: #292120;
+  --paper: #352927;
+  --minor: #40302d;
+  --field: #2b2220;
+  --story-pink: #362324;
+  --story-yellow: #352c22;
+  --wash: #523431;
+  --edge: #8e685c;
+  --border: #62463d;
+  --line: #aa8170;
+  --a: #ffaca5;
+  --headline: #ff827b;
+  --outline: #201412;
+  --shadow: 0 4px 0 #1e1614;
+  --ok: #84e1ac;
+  --warn: #ffd081;
+}

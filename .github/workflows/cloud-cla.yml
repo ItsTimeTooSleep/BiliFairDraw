@@ -1,0 +1,42 @@
+name: Cloud CLA
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  pull-requests: write
+  statuses: write
+
+concurrency:
+  group: cloud-cla-${{ github.event.number || github.event.issue.number }}
+  queue: max
+
+jobs:
+  review:
+    if: >-
+      github.event.repository.owner.id == 171561185 &&
+      (github.event_name == 'pull_request_target' ||
+       (github.event.issue.pull_request && startsWith(github.event.comment.body, '我已阅读并签署 BiliFairDraw Cloud CLA ')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Only the trusted base workflow and scripts may run with these permissions.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Check contributions and record consent
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CLA_LEDGER_REPO: ${{ vars.CLA_LEDGER_REPO }}
+          CLA_LEDGER_TOKEN: ${{ secrets.CLA_LEDGER_TOKEN }}
+        run: node scripts/cla-github.ts

@@ -1,0 +1,60 @@
+# BiliFairDraw 抽奖协议 · BFD/2
+
+以下规范配合 core/protocol.ts 与 tests/protocol.test.ts 的固定验算样例使用。所有摘要 H(x) 均为规范 JSON 的 UTF-8 字节的 SHA-256 小写十六进制。对象属性名升序，数组保留顺序，无额外空白。字符串按 ECMAScript JSON.stringify 编码，不额外正规化 Unicode。只允许安全整数、布尔值、字符串、对象和数组。UID 和评论 ID 均为不带前导零的正十进制字符串，按长度再按字符比较。所有时间为 Unix 秒。
+
+## 登记与冻结
+
+- 每个来源只能登记一次。来源 S 取动态数字 ID 或 BV 号。活动 ID 为 `H(["BFD/2", S])`。规则 R 包含 source、title、prize、count、reserves、cutoff 和可选的 extraPrizes、filters、changes。quicknet 的链哈希 Q、公钥和方案固定在 [协议实现](core/protocol.ts)。创世秒 G 为 1692803367，每轮间隔 3 秒。
+- 可以提前登记、创建时截止或截止后登记。要求 0 < cutoff < 4102444800 且 G ≤ registered < 4102444800。登记时 round = 0 表示尚未确定轮次。规则摘要为 `H(["BFD/2", ID, Q, 600, R])`。
+- 创建接口接受 cutoff 为 "now"，在登记时将其替换为服务器记录的 registered 秒，后续存储、计算摘要及验算均使用整数。显式指定的截止秒原样保留。评论包含截止秒。登记时间由服务记录，外部时间戳不能证明规则在参与截止前已经公开。
+- 每条公开记录只包含 `{uid,id,time}`。每批至多十万条，同一 ID 对应不同 UID 或时间时拒绝。按下文规则筛选去重后，按 UID 数值升序排列得到名单 L。名单摘要为 `H(L)`。入选记录须覆盖全部奖项及候补。
+- 截止且满足已公开的延期约束后可确认一次名单。冻结请求必须携带当前 rulesHash 和 entries。将 H(["BFD/2", ID, 规则摘要, 名单摘要]) 作为 SHA-256 消息摘要向 FreeTSA 申请 RFC 3161 时间戳。snapshot.timestamp 保存原始响应的 Base64。验证器核对签名证书指纹、证书有效期、CMS 签名、内容类型和消息摘要。证书指纹见 core/timestamp.ts。
+- snapshot.at 为签发时间向上取整的 Unix 秒，须晚于 cutoff 且不早于 registered。轮次 n = ceil((snapshot.at + 600 − G) / 3) + 1，等待同一轮次直至签名核验通过。种子为 H(["BFD/2", 规则摘要, 名单摘要, randomness])。验算样本见 tests/timestamp.test.ts。
+- 复原确认前的最终规则状态需移除 snapshot 和 result，并重置 round 为 0。外部时间戳证明摘要在签发时已存在，无法证明提交者身份、各次变更时间、首次公开时间或唯一提交。推荐开奖前置顶含活动链接、人数、名单哈希和轮次的评论供观众留存。是否置顶不影响开奖。
+
+### 奖项与变更
+
+- prize 为第一档名称，留空用空字符串，创建请求省略此字段时也归一为空字符串。仅有多档时才在创建规则中加入 extraPrizes 数组，按排名依次记录第 2 档及以后各档的 {name,count}。名称可以为空，每档至少一个名额。总中奖数 count 减去 extraPrizes 以及历次追加奖项的名额即为第一档名额。总中奖数与候补之和不超过 1000。
+- 例如 prize 为「键盘」、count 为 3、extraPrizes 为 [{"name":"鼠标","count":2}] 时，第 1 名得键盘，第 2、3 名得鼠标。追加 1 份贴纸后 count 为 4，第 4 名得贴纸。所有档共用一份顺序候补，逐条模式仍允许同一 UID 占多个排名。
+- 初次创建不能带 changes。仅未冻结活动允许主办方按序追加公开记录，每次修改以当前规则哈希为前提，最多 32 次。记录仅允许 {at,reason,after} 或 {at,reason,bonus}。at 由服务记录，不能早于登记或前次变更。reason 去除首尾空白后为 1 至 160 个 UTF-16 码元。after 是最早确认秒，须晚于 at、cutoff 和已公布的 after。bonus 为新增一档 {name,count}，总中奖数同步增长。原截止时间、参与规则、原奖项与候补数均保持不变。提交时间和签发秒都须满足延期约束，并且不早于最后一次变更。
+- 每次以完整 R（含 changes）重新计算规则摘要，最终摘要用于时间戳及排名。依次去掉末条变更、减去该条追加的名额、在数组为空时省略 changes 即可还原前一版。只有能重建的版本才匹配历史链接。冻结快照仍需完全一致。日志顺序为 registered、零至多条 amended、frozen、drawn，每条摘要均对应当时完整文档。独立见证工具逐版核对并保留历史。
+
+## 排名与证明
+
+1. 第 n 轮在 G + 3 × (n − 1) 开始。验证器用固定公钥通过 drand-client 验证该轮签名和随机值，拒绝其他轮次。
+2. 每个 UID 的得分为 `H([种子, UID])`。按得分升序排列，同分时数值较小的 UID 在前。依次取中奖与候补。逐条模式另计评论 ID，见下文。
+3. 冻结快照包含登记对象和 snapshot。开奖证明在快照上增加 result，其中包含 beacon 和 ranking。验证器重建所有派生值，比较完整规范对象。如提供开奖前留存的快照，还会逐字段核对。
+4. [内置示例](core/example.ts) 使用 128 条虚构记录和 [真实时间戳与信标](core/demo.json)。第 34982326 轮的固定排名见[复算测试](tests/protocol.test.ts)。
+
+## 自定义规则
+
+设置时将完整的 filters 对象纳入 R，字段及限制见 core/filters.ts。未设置时省略该属性。提供 filters 时必须列齐所有字段。以下为各字段默认值。
+
+```json
+{"start":0,"keyword":"","blocked":"","minLength":0,"maxLength":0,"level":0,"vip":false,"uniqueText":false,"keep":"first","scope":"top","like":false,"repost":false,"follow":false,"exclude":[]}
+```
+
+1. 在含首尾秒的 [start, cutoff] 内排除 exclude 所列 UID。按规则要求检查原始记录的 text、level、vip 字段，缺失则停止。等级和大会员以采集时为准。
+2. 检查等级下限和大会员条件。正文按 ECMAScript trim 去除两端空白，关键词和排除词按区分大小写的字面子串匹配，长度按 Unicode 码点计算。空关键词、空排除词和零字数上限表示不限。
+3. 按时间、评论 ID 数值升序排列。uniqueText 开启时，相同正文在所有人中只保留最早一条。然后按 UID 取第一条或最后一条有效评论，取决于 keep 的 first 或 last。默认每个 UID 一次机会，keep 为 all 时按下述逐条规则执行。
+4. 公开名单仅保留 uid、id、time。仅凭证明可复核时间范围、排除 UID、去重后的名单和排名。核查正文、等级、会员、入选顺序和是否漏人需要独立来源记录。重新读取时可能受删评和账号状态变化影响。
+
+## 互动条件与逐条抽奖
+
+scope 默认 top 只取一级评论，all 同时取一级与楼中楼，nested 只取楼中楼，none 仅从互动名单取 UID。like 与 repost 仅适用于动态，none 至少需要其中一项，并关闭评论筛选项、使用默认 keep。follow 指关注原帖作者。所有选中条件按 UID 同时成立，计入规则摘要。
+
+原始 JSON 每条记录在 uid、id、time 基础上按需附加字段。all 与 nested 必须有布尔 reply。点赞、转发、关注分别使用布尔 liked、reposted、following。核对关注时以原帖作者账号视角查看对方是否关注作者。互动状态以读取时为准。以下为一条楼中楼记录。
+
+    {"uid":"123","id":"456","time":1700000000,"reply":true,"text":"抽奖","level":5,"vip":true,"liked":true,"reposted":true,"following":true}
+
+纯互动名单使用 id = uid、time = cutoff 作为规范记录，不代表真实互动时间。公开文件仍只包含 uid、id、time。不能从公开证明推断互动状态或补齐折叠记录。
+
+keep 为 all 时每条有效评论计一次，按 UID 数值、时间、ID 数值依次升序，完全相同的评论 ID 只取一次。得分改为 H([种子, UID, ID])，同分依次按 UID、ID 数值排序。排名仍输出 UID，同一 UID 可多次出现。
+
+## 外部公示与见证
+
+分享链接为 `/draw/<id>#<rulesHash>`，包含活动和规则摘要。冻结后可置顶含链接、人数、名单哈希、轮次及预定时间的评论。验证器可以核对完整中英文文案，或单独比较对应的摘要。域名、作者与实际发布时间需要另行确认。公示不参与排名。
+
+`/api/log` 为公开追加式哈希链。第一项 prev 为 64 个零。每项 `head = H({seq,prev,id,kind,at,digest})`，digest 为当时完整公开文档的摘要。观察者可从 `/api/events/{id}` 重建各阶段文档、保存日志前缀并与其他观察者交换相同序号的 head。
+
+服务没有部署见证共识。互不交流的观察者仍可能看到不同历史。如果所有文件均来自事后下载，就不能证明名单在随机数出现前已公开。

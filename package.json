@@ -1,0 +1,44 @@
+{
+  "private": true,
+  "type": "module",
+  "version": "0.2.0",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "packageManager": "pnpm@10.33.0",
+  "name": "bilifairdraw",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "cla:check": "node scripts/cla-check.ts",
+    "dev": "vite",
+    "local": "tsx scripts/local.ts",
+    "build": "vue-tsc --noEmit && vite build && node scripts/extension.mjs",
+    "verify": "tsx scripts/verify.ts",
+    "witness": "tsx scripts/witness.ts",
+    "test": "tsx --test tests/*.test.ts",
+    "test:ui": "tsx tests/ui.mjs"
+  },
+  "dependencies": {
+    "@noble/hashes": "^1.8.0",
+    "asn1js": "^4.1.0",
+    "drand-client": "1.4.2",
+    "json-bigint": "^1.0.0",
+    "lucide-vue-next": "^0.560.0",
+    "pkijs": "^4.0.1",
+    "vue": "^3.5.20",
+    "vue-router": "^4.6.5"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.1.30",
+    "@types/json-bigint": "^1.0.4",
+    "@types/node": "^24.0.0",
+    "@vitejs/plugin-vue": "^6.0.0",
+    "fflate": "0.8.2",
+    "playwright": "^1.65.1",
+    "prettier": "^3.7.0",
+    "tsx": "^4.20.6",
+    "typescript": "~5.9.3",
+    "vite": "^7.2.0",
+    "vue-tsc": "^3.1.0"
+  }
+}
