@@ -33,6 +33,15 @@ async function copyText(value: string) {
   failed.value = !(await copy(value))
   if (!failed.value) dialog.value?.close()
 }
+async function copyPin() {
+  if (!pin.value) return
+  if (localOnly) return show()
+  if (!(await copy(text.value))) {
+    failed.value = true
+    dialog.value?.open()
+  }
+}
+defineExpose({ copyPin })
 </script>
 <template>
   <button class="text share" aria-haspopup="dialog" @click="show">

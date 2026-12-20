@@ -9,6 +9,7 @@ import {
   TicketCheck,
 } from 'lucide-vue-next'
 import ProofStory from './ProofStory.vue'
+import GuideTrail from './GuideTrail.vue'
 import DrawMachine from './DrawMachine.vue'
 import { vReveal } from './reveal'
 import { t } from './ui'
@@ -137,6 +138,7 @@ function followPointer(event: PointerEvent) {
       </button>
     </section>
     <ProofStory ref="story" />
+    <GuideTrail />
     <section class="paths">
       <div v-reveal>
         <Gift />
@@ -151,6 +153,9 @@ function followPointer(event: PointerEvent) {
             }}
           </p>
           <ExtensionHelp />
+          <RouterLink class="text role-link" to="/guide"
+            >{{ t('查看 UP 主指南', 'Host guide') }}<ArrowRight
+          /></RouterLink>
         </div>
       </div>
       <div v-reveal>
@@ -167,6 +172,9 @@ function followPointer(event: PointerEvent) {
           </p>
           <RouterLink class="text" to="/draws"
             >{{ t('进入活动大厅', 'Browse draws') }}<ArrowRight
+          /></RouterLink>
+          <RouterLink class="text role-link" to="/guide?role=guest"
+            >{{ t('查看参与者指南', 'Participant guide') }}<ArrowRight
           /></RouterLink>
         </div>
       </div>
@@ -455,6 +463,10 @@ h1 {
 .paths :deep(.text) {
   min-height: 44px;
   font-size: 15px;
+}
+.paths .role-link {
+  display: flex;
+  width: fit-content;
 }
 @media (max-width: 980px) {
   .choices {

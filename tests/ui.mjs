@@ -54,6 +54,7 @@ try {
   const index = await (await fetch(url)).text()
   for (const path of [
     '/create',
+    '/guide?step=4&role=guest',
     '/draws',
     '/draw/' + 'b'.repeat(64),
     '/manage/' + 'c'.repeat(64),
@@ -224,7 +225,7 @@ try {
     0,
   )
   assert.equal(await page.locator('a[href^="/verify"], .board').count(), 0)
-  assert.equal(await page.locator('nav a').count(), 3)
+  assert.equal(await page.locator('nav a').count(), 4)
   assert.equal(
     await page.locator('footer a[download]').getAttribute('href'),
     verifierUrl,
@@ -450,7 +451,7 @@ try {
   for (const width of [1440, 1024, 820, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 })
     const baseline = await geometry()
-    for (const path of ['/draws', '/create', '/']) {
+    for (const path of ['/draws', '/create', '/guide', '/']) {
       await page.locator('nav a[href="' + path + '"]').click()
       await page.waitForURL(url + path)
       await page.locator('nav a.active[href="' + path + '"]').waitFor()
@@ -460,8 +461,102 @@ try {
         await shot('nav-' + path.slice(1) + '-' + width)
     }
   }
+  const trail = page.locator('section.trail')
+  const guide = page.locator('.guide')
+  assert.equal(await trail.locator('li a').count(), 6)
+  for (const width of [1440, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 })
+    await trail.scrollIntoViewIfNeeded()
+    await trail.locator('ol.play').waitFor()
+    await fit()
+    if (width === 1440) {
+      for (const effect of ['pencil', 'lens', 'capsules']) {
+        const part = trail.locator('.' + effect)
+        await part.locator('xpath=ancestor::a').hover()
+        assert.notEqual(
+          await part.evaluate((el) => getComputedStyle(el).animationName),
+          'none',
+        )
+      }
+      await page.mouse.move(0, 0)
+    }
+    await trail.screenshot({
+      path: join(work, 'trail-' + width + '.png'),
+      animations: 'disabled',
+    })
+  }
+  await trail.locator('li a').nth(3).click()
+  await see('更新原帖的置顶评论')
+  await guide.locator('.roles a').last().press('Enter')
+  await page.waitForURL(url + '/guide?step=4&role=guest')
+  await page.reload()
+  await see('开奖前保存快照')
+  assert.equal(await guide.locator('[aria-current=step]').count(), 1)
+  const pauseLock = await page.addStyleTag({
+    content: '.guide .shackle { animation-play-state: paused !important }',
+  })
+  await guide.locator('.turn a').first().press('Enter')
+  await see('看清锁定的是哪一份名单')
+  const lockArt = guide.locator('.guide-art')
+  const shackle = lockArt.locator('.shackle')
+  const clearance = () =>
+    shackle.evaluate((el) => {
+      const path = el.querySelector('path')
+      const body = el.nextElementSibling
+      const lift = new DOMMatrix(getComputedStyle(el).transform).m42
+      const y = body.y.baseVal.value - lift
+      return [102, 171].map((x) => path.isPointInFill(new DOMPoint(x, y)))
+    })
+  assert.deepEqual(await clearance(), [true, false])
+  await lockArt.screenshot({ path: join(work, 'lock-open.png') })
+  await shackle.evaluate((el) => el.getAnimations()[0].finish())
+  assert.deepEqual(await clearance(), [true, true])
+  await lockArt.screenshot({ path: join(work, 'lock-closed.png') })
+  await pauseLock.evaluate((el) => el.remove())
+  await guide.locator('.turn a').last().press('Enter')
+  await see('开奖前保存快照')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await snap('guide-guest')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await guide.locator('.roles a').first().click()
+  await see('更新原帖的置顶评论')
+  await snap('guide-host')
+  await guide.locator('.index a').first().click()
+  await see('发到原帖评论区并置顶')
   await page.locator('.language').click()
   await page.getByTitle('Toggle dark mode').click()
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 320, height: 900 })
+  for (let role = 0; role < 2; role++) {
+    await guide.locator('.roles a').nth(role).click()
+    for (let i = 0; i < 6; i++) {
+      await guide.locator('.index a').nth(i).click()
+      await guide
+        .locator('.index li')
+        .nth(i)
+        .locator('[aria-current=step]')
+        .waitFor()
+      await see('Step ' + (i + 1))
+      await fit()
+      assert.equal(
+        await guide.evaluate(
+          (el) => el.getAnimations({ subtree: true }).length,
+        ),
+        0,
+      )
+    }
+    assert.equal(
+      await guide.locator('a[download]').getAttribute('href'),
+      verifierUrl,
+    )
+    assert.equal(
+      await guide.locator('.turn a').last().getAttribute('href'),
+      role ? '/draws' : '/create',
+    )
+  }
+  await snap('guide-dark-en')
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.locator('.logo').click()
   await scrollChapter(2)
   await shot('proof-en-320')
   await fit()
@@ -516,7 +611,9 @@ try {
   await page.locator('.filters .toggle').click()
   // Let the entry rules finish expanding before scrolling to the listbox.
   await page.locator('.filters > .fold.expanded').evaluate(async (fold) => {
-    await Promise.all(fold.getAnimations().map((animation) => animation.finished))
+    await Promise.all(
+      fold.getAnimations().map((animation) => animation.finished),
+    )
   })
   const commentScope = page.getByRole('combobox', { name: 'Comment scope' })
   await commentScope.evaluate((el) => el.scrollIntoView({ block: 'center' }))
@@ -602,6 +699,12 @@ try {
   const waitMinutes = page.getByLabel('等待分钟数')
   const waitSeconds = page.getByLabel('等待秒数')
   assert.ok(await quickDraw.isChecked())
+  assert.equal(
+    await page
+      .locator('.advice a[href="/guide?step=4"]')
+      .getAttribute('target'),
+    '_blank',
+  )
   await see('快速开奖 · 30 秒')
   await page.getByRole('button', { name: '自定义时长' }).click()
   await waitSeconds.fill('14')
@@ -1058,6 +1161,9 @@ try {
   await page.locator('[type=checkbox]').check()
   await page.getByText('确认名单并开始开奖').click()
   await page.getByRole('button', { name: '保存快照' }).waitFor()
+  await page.locator('.witness-actions button').click()
+  await page.locator('dialog.announcements[open]').waitFor()
+  await escapeDialog()
   await pinComment.click()
   await see('复制置顶评论')
   const frozen = await (await fetch(url + '/api/events/' + draw[0].id)).json()
@@ -1221,7 +1327,10 @@ try {
   assert.ok(sw, 'Extension worker missing')
   await page.goto(sw.url().replace('background.js', 'index.html'))
   await page.locator('nav').waitFor()
-  assert.equal(await page.locator('nav a').count(), 3)
+  assert.equal(await page.locator('nav a').count(), 4)
+  await page.locator('nav a[href$="#/guide"]').click()
+  await see('先把规则写进原帖')
+  await page.locator('.logo').click()
   assert.equal(await page.locator('a[href*="/verify"]').count(), 0)
   await page.locator('.choices .primary').click()
   await see('活动设置')

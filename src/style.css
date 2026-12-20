@@ -1251,6 +1251,11 @@ input:not([type='checkbox'])[aria-invalid='true'] {
     font-size: 14px;
   }
 }
+@media (min-width: 861px) and (max-width: 980px) {
+  nav svg {
+    display: none;
+  }
+}
 @media (max-width: 860px) {
   nav {
     gap: 7%;

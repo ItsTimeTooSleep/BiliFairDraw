@@ -46,7 +46,10 @@ watchEffect(() => {
         <Art :kind="section" />
       </section>
       <RouterView v-slot="{ Component }">
-        <div :key="route.fullPath" :class="{ enter: route.name !== 'home' }">
+        <div
+          :key="route.name === 'guide' ? route.path : route.fullPath"
+          :class="{ enter: route.name !== 'home' }"
+        >
           <component :is="Component" />
         </div>
       </RouterView>

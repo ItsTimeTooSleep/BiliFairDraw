@@ -17,6 +17,7 @@ import {
   type Duration,
 } from './drawTiming'
 import { t } from './ui'
+import { guideLink } from './guideSteps'
 
 const mode = defineModel<DrawMode>('mode', { required: true })
 const waits = defineModel<Record<DrawMode, Duration>>('waits', {
@@ -110,12 +111,26 @@ function label(key: DrawMode) {
     </div>
     <small v-if="error" id="wait-error" class="field-error">{{ error }}</small>
     <small class="advice"
-      ><Pin :size="14" />{{
-        t(
-          '确认名单后开始倒计时。两种方式都建议置顶公示名单哈希和开奖轮次。',
-          'The countdown starts once you confirm the list. For either option, we recommend pinning the list hash and draw round.',
-        )
-      }}</small
+      ><Pin :size="14" /><span
+        >{{
+          mode === 'quick' && !customized
+            ? t(
+                '确认名单后只等 30 秒。想让观众有时间核对名单？建议选「公示后开奖」。',
+                'The default wait is only 30 seconds. Choose a notice period to give viewers time to check the list.',
+              )
+            : t(
+                '确认名单后开始倒计时。请留足时间置顶公示，让观众在开奖前保存快照。',
+                'The countdown starts on confirmation. Allow time to pin the notice and for viewers to save snapshots.',
+              )
+        }}
+        <RouterLink
+          class="text"
+          target="_blank"
+          rel="noopener"
+          :to="guideLink(4)"
+          >{{ t('为什么要公示？', 'Why pin a notice?') }}</RouterLink
+        ></span
+      ></small
     >
   </fieldset>
 </template>

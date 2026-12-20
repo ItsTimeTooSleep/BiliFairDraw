@@ -5,6 +5,7 @@ import {
   House,
   Gift,
   Layers,
+  BookOpen,
   Languages,
   Moon,
   Sun,
@@ -18,6 +19,7 @@ const nav = computed(
       ['home', t('首页', 'Home'), House],
       ['create', t('发起抽奖', 'Create'), Gift],
       ['draws', t('活动大厅', 'Draws'), Layers],
+      ['guide', t('抽奖指南', 'Guide'), BookOpen],
     ] as const,
 )
 </script>

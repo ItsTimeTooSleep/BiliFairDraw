@@ -58,6 +58,12 @@ export const router = createRouter({
     : [
         { path: '/', name: 'home', component: Landing },
         {
+          path: '/guide',
+          name: 'guide',
+          component: () => import('./Guide.vue'),
+          meta: { title: () => t('公平抽奖指南', 'Fair draw guide') },
+        },
+        {
           path: '/create',
           name: 'create',
           component: Create,
@@ -107,7 +113,9 @@ export const router = createRouter({
           component: NotFound,
         },
       ],
-  scrollBehavior: (_to, _from, saved) => saved ?? { top: 0 },
+  scrollBehavior: (to, from, saved) =>
+    saved ??
+    (to.name === 'guide' && from.name === 'guide' ? false : { top: 0 }),
 })
 router.beforeEach((to) => {
   if (offline) return

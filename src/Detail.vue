@@ -19,6 +19,7 @@ import {
   Puzzle,
   ListChecks,
   Fingerprint,
+  Copy,
 } from 'lucide-vue-next'
 import { t, time, copy, run, busy, error, toast } from './ui'
 import { request, origin, exportFile, parseRecords } from './client'
@@ -56,6 +57,7 @@ import Result from './Result.vue'
 import Compare from './Compare.vue'
 import { modeLabel, timingLabel, waitLabel } from './drawTiming'
 import Publications from './Publications.vue'
+import { guideLink } from './guideSteps'
 import { drawLocation } from './drawLinks'
 import { drawURL } from '../core/notices.ts'
 const { id, anchor, manage } = defineProps<{
@@ -64,6 +66,7 @@ const { id, anchor, manage } = defineProps<{
   manage: boolean
 }>()
 const actions = ref<HTMLElement>()
+const publications = ref<InstanceType<typeof Publications>>()
 const actionsButton = ref<HTMLButtonElement>()
 function positionActions() {
   if (!actionsButton.value || !actions.value) return
@@ -449,7 +452,12 @@ function compute() {
         ><ChevronLeft />{{ t('活动大厅', 'Draws') }}</RouterLink
       >
       <div class="line">
-        <Publications v-if="owner" :event="e" :current="current" />
+        <Publications
+          ref="publications"
+          v-if="owner"
+          :event="e"
+          :current="current"
+        />
         <button v-else class="text" @click="copy(drawURL(e, origin))">
           <Link />{{ t('复制活动链接', 'Copy draw link') }}
         </button>
@@ -625,17 +633,42 @@ function compute() {
           <p>
             {{ t('FreeTSA 时间戳已验证 · ', 'FreeTSA timestamp verified · ')
             }}{{
-              owner && !ready
+              ready
                 ? t(
-                    '名单已锁定，建议在原帖置顶公示名单哈希和开奖轮次。不发布也会自动抽取。',
-                    'List locked. We recommend pinning the list hash and round on the original post. The draw proceeds either way.',
+                    '名单已锁定，正在等待指定轮次的签名。',
+                    'List locked. Waiting for the scheduled round’s signature.',
                   )
-                : t(
-                    '名单已锁定，建议在开奖前保存快照。',
-                    'List locked. Save a snapshot before the draw.',
-                  )
+                : owner
+                  ? t(
+                      '名单已锁定。请在原帖评论区置顶公示，提醒观众在开奖前保存快照。',
+                      'List locked. Pin the notice on the original post and ask viewers to save a snapshot before the draw.',
+                    )
+                  : t(
+                      '名单已锁定，建议在开奖前保存快照。',
+                      'List locked. Save a snapshot before the draw.',
+                    )
             }}
           </p>
+          <div v-if="!ready" class="line witness-actions">
+            <button
+              v-if="owner"
+              class="secondary"
+              @click="publications?.copyPin()"
+            >
+              <Copy />{{ t('复制置顶评论', 'Copy pinned comment') }}
+            </button>
+            <RouterLink
+              class="text"
+              target="_blank"
+              rel="noopener"
+              :to="guideLink(4, !owner)"
+              >{{
+                owner
+                  ? t('为什么要公示？', 'Why pin a notice?')
+                  : t('如何核对名单？', 'How do I check the list?')
+              }}<ExternalLink
+            /></RouterLink>
+          </div>
           <button
             class="primary"
             v-if="ready && !e.rules.filters?.followMode"
@@ -1024,6 +1057,17 @@ function compute() {
 }
 .countdown h2 {
   margin: 0;
+}
+.witness-actions {
+  margin-top: 12px;
+  gap: 6px 18px;
+  flex-wrap: wrap;
+}
+.witness-actions a,
+.witness-actions button {
+  font-size: 14px;
+  min-height: 42px;
+  padding-block: 6px;
 }
 .countdown p {
   font-size: 14px;
