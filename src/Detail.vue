@@ -605,9 +605,15 @@ function compute() {
             : t('奖项明细', 'Prize details')
         }}<ChevronDown />
       </button>
-      <a class="text" :href="source" target="_blank" rel="noopener noreferrer"
-        >{{ t('打开原帖', 'Original post') }}<ExternalLink
-      /></a>
+      <a
+        class="text source-link"
+        :href="source"
+        :title="source"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        {{ e.rules.source }}<ExternalLink :size="15" aria-hidden="true" />
+      </a>
     </div>
     <PaperDialog
       v-if="e.rules.extraPrizes || e.rules.changes"
@@ -1184,8 +1190,13 @@ function compute() {
 .prize > svg {
   color: var(--a);
 }
-.prize a {
-  margin-left: 7px;
+.source-link {
+  gap: 4px;
+  white-space: nowrap;
+}
+.source-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .stack {
   min-width: 0;

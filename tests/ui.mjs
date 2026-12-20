@@ -1320,6 +1320,13 @@ try {
     route.fulfill({ json: proof }),
   )
   await page.goto(drawURL(proof, url))
+  const originalPost = page.locator('.prize .source-link')
+  await originalPost.waitFor()
+  assert.equal((await originalPost.innerText()).trim(), proof.rules.source)
+  assert.equal(
+    await originalPost.getAttribute('href'),
+    'https://t.bilibili.com/' + proof.rules.source,
+  )
   await page.locator('.result .tip-trigger').waitFor()
   assert.equal(
     await page
@@ -1713,6 +1720,14 @@ try {
     [true, false, false, false],
   )
   await page.goto(drawURL(completed, url))
+  await originalPost.waitFor()
+  assert.equal((await originalPost.innerText()).trim(), completed.rules.source)
+  assert.equal(
+    await originalPost.getAttribute('href'),
+    'https://www.bilibili.com/video/' + completed.rules.source,
+  )
+  assert.equal(await originalPost.getAttribute('target'), '_blank')
+  assert.equal(await originalPost.locator('svg').count(), 1)
   const card = page.locator('.result .winner-card').first()
   await card.getByText('小鸟11').waitFor()
   await card.getByText('LV5').waitFor()
