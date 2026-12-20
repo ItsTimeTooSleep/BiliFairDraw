@@ -202,7 +202,7 @@ function announcement() {
             <button type="button" @click="copy(item.text)">
               {{ item.label }}
             </button>
-            <span>{{ item.example }}</span>
+            <span>{{ t('示例：', 'Example: ') }}{{ item.example }}</span>
           </div>
         </div>
         <div class="line batch">
@@ -422,6 +422,7 @@ function announcement() {
 .format span {
   font-size: 12px;
   color: var(--muted);
+  word-break: keep-all;
   overflow-wrap: anywhere;
 }
 @container (max-width:480px) {
