@@ -2029,31 +2029,6 @@ try {
   await see('CSV 表头')
   await snap('import-mobile')
   await page.locator('.collect input[type=file]').setInputFiles({
-    name: 'members.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(
-      JSON.stringify(
-        [true, false, undefined].map((vip, i) => ({
-          uid: String(i + 11),
-          id: String(i + 1),
-          time: 1700000000,
-          level: 4,
-          vip,
-        })),
-      ),
-    ),
-  })
-  await see('名单已保存在此浏览器')
-  await page.reload()
-  await see('入选 3')
-  assert.equal(await vipBadges.count(), 1)
-  assert.equal(
-    await page.locator('.records .person').first().locator('.vip').count(),
-    1,
-  )
-  await fit()
-  await manual.click()
-  await page.locator('.collect input[type=file]').setInputFiles({
     name: 'preview.csv',
     mimeType: 'text/csv',
     buffer: Buffer.from(
@@ -2095,6 +2070,33 @@ try {
   await see('导入于')
   await see('当前名单还差 1 条')
   await see('入选 3')
+  // Keep the import reload separate from the amendment dialog flow.
+  await manual.click()
+  await page.locator('.collect input[type=file]').setInputFiles({
+    name: 'members.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify(
+        [true, false, undefined].map((vip, i) => ({
+          uid: String(i + 11),
+          id: String(i + 1),
+          time: 1700000000,
+          level: 4,
+          vip,
+        })),
+      ),
+    ),
+  })
+  await vipBadges.first().waitFor()
+  await see('名单已保存在此浏览器')
+  await page.reload()
+  await see('入选 3')
+  assert.equal(await vipBadges.count(), 1)
+  assert.equal(
+    await page.locator('.records .person').first().locator('.vip').count(),
+    1,
+  )
+  await fit()
   await page.goto(drawURL(multi, url))
   await see('此链接对应较早的规则')
   assert.equal(await page.locator('.records .person').count(), 0)
