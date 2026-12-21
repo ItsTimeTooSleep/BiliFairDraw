@@ -434,6 +434,24 @@ try {
   )
   assert.equal(await page.locator('a[href^="/verify"], .board').count(), 0)
   assert.equal(await page.locator('nav a').count(), 4)
+  const repository = 'https://github.com/ItsTimeTooSleep/BiliFairDraw'
+  const sourceLink = page.locator('.hero').getByRole('link', { name: /GitHub/ })
+  const footerLink = page
+    .locator('footer')
+    .getByRole('link', { name: 'GitHub' })
+  for (const link of [sourceLink, footerLink]) {
+    assert.equal(await link.getAttribute('href'), repository)
+    assert.equal(await link.getAttribute('target'), '_blank')
+    assert.match(await link.getAttribute('rel'), /\bnoopener\b/)
+  }
+  assert.equal(
+    await page.locator('a[href$="BiliFairDraw-Source.zip"]').count(),
+    0,
+  )
+  assert.equal(await sourceLink.innerText(), 'GitHub 开源')
+  await page.locator('.language').focus()
+  await page.keyboard.press('Tab')
+  assert.ok(await sourceLink.evaluate((el) => el.matches(':focus-visible')))
   assert.equal(
     await page.locator('footer a[download]').getAttribute('href'),
     verifierUrl,
@@ -475,6 +493,7 @@ try {
     })
   const fields = ['listHash', 'digest', 'round', 'seed']
   await page.locator('.language').click()
+  await page.getByRole('link', { name: 'Source on GitHub' }).waitFor()
   const logo = page.locator('header .logo')
   const logoBox = await logo.boundingBox()
   await logo.hover({ position: { x: 58, y: 16 } })
@@ -848,8 +867,11 @@ try {
     )
   }
   await snap('guide-dark-en')
-  await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.locator('.logo').click()
+  await sourceLink.waitFor()
+  await fit()
+  await shot('home-dark-en-320')
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
   await scrollChapter(2)
   await shot('proof-en-320')
   await fit()

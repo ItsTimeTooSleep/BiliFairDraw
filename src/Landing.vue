@@ -15,6 +15,7 @@ import { followPointer } from './followPointer'
 import { vReveal } from './reveal'
 import { t } from './ui'
 import ExtensionHelp from './ExtensionHelp.vue'
+import RepositoryLink from './RepositoryLink.vue'
 const story = ref<InstanceType<typeof ProofStory>>()
 </script>
 
@@ -23,9 +24,12 @@ const story = ref<InstanceType<typeof ProofStory>>()
     <section class="hero">
       <div class="lead" v-reveal>
         <div class="eyebrow">
-          <TicketCheck :size="21" />{{
-            t('开源 · B 站互动抽奖', 'Open source · Bilibili giveaways')
-          }}
+          <TicketCheck :size="21" aria-hidden="true" />
+          {{ t('B 站互动抽奖', 'Bilibili giveaways') }}
+          <span aria-hidden="true">·</span>
+          <RepositoryLink>{{
+            t('GitHub 开源', 'Source on GitHub')
+          }}</RepositoryLink>
         </div>
         <h1>
           <span class="intro-line">{{
@@ -261,9 +265,20 @@ const story = ref<InstanceType<typeof ProofStory>>()
   letter-spacing: 0.06em;
   font-weight: 700;
 }
-.eyebrow svg {
+.eyebrow > svg {
   transform: rotate(-12deg);
   stroke-width: 2.3;
+}
+.eyebrow a {
+  min-height: 32px;
+  gap: 3px;
+  letter-spacing: normal;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-color: var(--edge);
+}
+.eyebrow a:is(:hover, :focus-visible) {
+  text-decoration-color: currentColor;
 }
 h1 {
   font-size: clamp(54px, 6.25vw, 84px);
@@ -509,6 +524,10 @@ h1 {
   }
 }
 @media (max-width: 380px) {
+  .eyebrow {
+    gap: 5px;
+    letter-spacing: normal;
+  }
   .choices .primary svg:last-child {
     display: none;
   }

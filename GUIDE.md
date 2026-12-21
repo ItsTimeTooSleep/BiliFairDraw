@@ -107,4 +107,4 @@
 
 ## 发布与许可
 
-网页页脚提供本次构建的源码包和许可全文。扩展和离线验证器的 ZIP 也附带 `BiliFairDraw-Source.zip` 和 `LICENSES.txt`。源码包包含项目源码、构建脚本及锁文件，第三方依赖按锁文件安装。发布时请保留这些文件，并核对所发布版本的对应源码可用。升级 drand-client 时应重新核对其内嵌依赖和声明。
+网页页脚提供 [GitHub 仓库](https://github.com/ItsTimeTooSleep/BiliFairDraw)和许可全文的链接。要核对某次构建的源码，可以查看该版本扩展或离线验证器 ZIP 中的 `BiliFairDraw-Source.zip` 和 `LICENSES.txt`。源码包包含项目源码、构建脚本及锁文件，第三方依赖按锁文件安装。发布时请保留这些文件，并核对所发布版本的对应源码可用。升级 drand-client 时应重新核对其内嵌依赖和声明。

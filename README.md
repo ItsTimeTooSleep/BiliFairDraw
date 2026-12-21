@@ -8,24 +8,30 @@
   </p>
 </div>
 
-**BiliFairDraw** 让 UP 主从 B 站动态或视频的互动记录里抽奖。观众可以查自己的 UID、在开奖前保存名单，开奖后断网算一遍，看看中奖和候补排名能否对上。
+**BiliFairDraw** 是一款可独立验证结果的 B 站互动抽奖工具。UP 主可以从动态或视频的互动记录里抽奖。观众可以用 UID 查询自己是否入选，在开奖前保存名单，开奖后用离线验证器重新计算中奖和候补排名。
+
+本项目使用 **AI 辅助开发**，包括编写代码、补充测试和整理文档。抽奖排名由 [BFD/2 协议](PROTOCOL.md)规定的算法和 drand 公共随机数确定，AI 不参与选取中奖者。
 
 <p align="center">
-  <a href="GUIDE.md">使用指南</a>　·　<a href="GUIDE.md#无需-cloud-的路径">本地开奖</a>　·　<a href="GUIDE.md#独立见证">独立见证</a>　·　<a href="CONTRIBUTING.md">参与贡献</a>
+  <a href="GUIDE.md">使用指南</a>　·　<a href="GUIDE.md#无需-cloud-的路径">本地开奖</a>　·　<a href="GUIDE.md#独立见证">独立见证</a>　·　<a href="CONTRIBUTING.md">参与贡献</a>　·　<a href="https://github.com/ItsTimeTooSleep/BiliFairDraw/issues">反馈问题</a>
 </p>
 
 ![BiliFairDraw 首页，左侧是发起抽奖和查找活动入口，右侧是抽奖机与拿着抽奖券的兔子](docs/home.png)
 
 ## 体验一次离线开奖
 
-准备好 **Node.js 24** 和 **pnpm 10**，在仓库根目录执行以下命令。体验示例无需登录 B 站、安装扩展或启动 Cloud。
+从 BiliFairDraw 网页的页脚下载「离线验证器」，或按下方命令自行构建。体验示例无需登录 B 站、安装扩展或启动 Cloud。
+
+从源码构建需要 **Node.js 24** 和 **pnpm 10**。在终端执行以下命令。
 
 ```sh
+git clone https://github.com/ItsTimeTooSleep/BiliFairDraw.git
+cd BiliFairDraw
 pnpm install --frozen-lockfile
 pnpm build
 ```
 
-1. 解压 [构建脚本](scripts/extension.mjs) 生成的 `dist/downloads/BiliFairDraw-Verifier.zip`。
+1. 解压 `BiliFairDraw-Verifier.zip`。自行构建的压缩包在 `dist/downloads/` 目录下。
 2. 断开网络，用浏览器打开 `verify.html`，点击 **体验示例**。
 3. 试着查找 UID `800073`，核对它是否排在第 2 名。这份名单有 128 个虚构 UID，使用真实的 FreeTSA 时间戳和 drand quicknet 第 `34982326` 轮签名，抽出 3 名中奖者和 2 名候补。
 
@@ -88,7 +94,7 @@ Copyright (c) 2026 BiliFairDraw contributors
 
 与官方 BiliFairDraw Cloud 共享的代码采用[双重授权](LICENSING.md)。公众可以按 AGPLv3 使用这些代码，官方 Cloud 的闭源使用另行授权。**仅 Cloud 共享代码贡献需要签署 [CLA](CLA.md)。** 启用签署工作流后，PR 作者可在 GitHub 勾选签署，同一版本和范围仅签一次。仅修改浏览器采集逻辑、普通网页、文档或测试无需签署。详见[贡献指南](CONTRIBUTING.md)。
 
-网页、扩展与离线验证器均附带对应源码和许可文件。详见[发布说明](GUIDE.md#发布与许可)。
+网页页脚的 GitHub 链接指向[公开仓库](https://github.com/ItsTimeTooSleep/BiliFairDraw)。扩展和离线验证器压缩包内附有对应版本的源码和许可文件。详见[发布说明](GUIDE.md#发布与许可)。
 
 ## 致谢
 
