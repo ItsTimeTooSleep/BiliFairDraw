@@ -6,7 +6,8 @@ const q = ref(''),
 </script>
 <script setup lang="ts">
 import { useRoute } from 'vue-router'
-import { computed, onMounted } from 'vue'
+import { watch, onMounted, onUnmounted } from 'vue'
+import { recoverRegistration } from './registration'
 import {
   UserRoundCheck,
   Gift,
@@ -39,35 +40,79 @@ type Summary = Event & {
 const events = ref<Summary[]>([]),
   loading = ref(false),
   failed = ref(false)
-const filtered = computed(() =>
-  events.value.filter(
-    (x) =>
-      (!onlyMine.value || ownsDraw(x.id)) &&
-      (x.id + x.rules.title + x.rules.source)
-        .toLowerCase()
-        .includes(q.value.trim().toLowerCase()),
-  ),
-)
-async function load(more = false) {
+let generation = 0
+let timer: ReturnType<typeof setTimeout>
+let mine: Summary[] | undefined
+async function owned(version: number) {
+  // Use public IDs individually. Never send a list of owners or their keys to search.
+  const keys = Object.keys(localStorage)
+  const rows: Summary[] = []
+  for (const key of keys.filter((k) => /^pending\.[a-f0-9]{64}$/.test(k))) {
+    if (version !== generation) return []
+    await recoverRegistration(key.slice(8))
+  }
+  const ids = Object.keys(localStorage)
+    .filter((k) => /^owner\.[a-f0-9]{64}$/.test(k))
+    .map((k) => k.slice(6))
+  for (let i = 0; i < ids.length; i += 4) {
+    if (version !== generation) return []
+    const pages = await Promise.all(
+      ids.slice(i, i + 4).map((id) => request<Summary[]>('events?id=' + id)),
+    )
+    rows.push(...pages.flat().filter((row) => ownsDraw(row.id)))
+  }
+  return rows.sort((a, b) => (b.cursor ?? 0) - (a.cursor ?? 0))
+}
+async function load(more = false, refresh = false) {
+  clearTimeout(timer)
+  const version = ++generation
   loading.value = true
   failed.value = false
+  const term = q.value.trim().toLowerCase()
   try {
-    const query = new URLSearchParams()
-    if (source) query.set('source', source)
-    if (more && next.value) query.set('before', String(next.value))
-    const page = await request<Summary[]>(
-      'events' + (query.size ? '?' + query : ''),
-    )
+    let page: Summary[]
+    if (onlyMine.value) {
+      const rows = (!refresh && mine) || (await owned(version))
+      if (version !== generation) return
+      mine = rows
+      page = rows.filter(
+        (x) =>
+          (!source || source === x.rules.source) &&
+          [x.id, x.rules.title, x.rules.source].some((s) =>
+            s.toLowerCase().includes(term),
+          ),
+      )
+    } else {
+      const query = new URLSearchParams()
+      if (source) query.set('source', source)
+      if (term) query.set('q', term)
+      if (more && next.value) query.set('before', String(next.value))
+      page = await request<Summary[]>(
+        'events' + (query.size ? '?' + query : ''),
+      )
+    }
+    if (version !== generation) return
     events.value = more ? [...events.value, ...page] : page
-    next.value = page.length === 50 ? page.at(-1)?.cursor : undefined
+    next.value =
+      !onlyMine.value && page.length === 50 ? page.at(-1)?.cursor : undefined
   } catch {
-    failed.value = true
+    if (version === generation) failed.value = true
   } finally {
-    loading.value = false
+    if (version === generation) loading.value = false
   }
 }
-
-onMounted(load)
+watch([q, onlyMine], () => {
+  generation++
+  clearTimeout(timer)
+  loading.value = true
+  next.value = undefined
+  timer = setTimeout(() => void load(), 220)
+})
+onMounted(() => void load())
+onUnmounted(() => {
+  generation++
+  clearTimeout(timer)
+})
 </script>
 <template>
   <section class="panel body">
@@ -81,6 +126,7 @@ onMounted(load)
       <div class="input search">
         <Search /><input
           v-model="q"
+          maxlength="120"
           type="search"
           :aria-label="t('搜索活动', 'Search draws')"
           :placeholder="
@@ -97,7 +143,7 @@ onMounted(load)
         class="icon"
         :disabled="loading"
         :title="t('刷新', 'Refresh')"
-        @click="load()"
+        @click="load(false, true)"
       >
         <RefreshCw />
       </button>
@@ -105,7 +151,7 @@ onMounted(load)
         ><Plus />{{ t('发起抽奖', 'Create') }}</RouterLink
       >
     </div>
-    <div class="empty" v-if="loading || failed || !filtered.length">
+    <div class="empty" v-if="loading || failed || !events.length">
       <svg
         v-if="!loading && !failed"
         class="doodle"
@@ -122,11 +168,11 @@ onMounted(load)
           : failed
             ? error(null)
             : t('暂无匹配的活动', 'No matching draws')
-      }}<button v-if="failed" class="text" @click="load()">
+      }}<button v-if="failed" class="text" @click="load(false, true)">
         {{ t('重新加载', 'Retry') }}
       </button>
     </div>
-    <div v-else v-for="e of filtered" :key="e.id" class="row event">
+    <div v-else v-for="e of events" :key="e.id" class="row event">
       <div class="symbol"><Gift /></div>
       <div class="event-name">
         <RouterLink class="event-title" :to="drawLocation(e, ownsDraw(e.id))">

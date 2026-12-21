@@ -2,7 +2,11 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { Server, QrCode, LogOut, Clock3 } from 'lucide-vue-next'
 import QrcodeVue from 'qrcode.vue'
-import type { BiliSession, CollectionReport } from '../core/collection'
+import {
+  maxAttempts,
+  type BiliSession,
+  type CollectionReport,
+} from '../core/collection'
 import { confirmAfter, type Event as Draw } from '../core/protocol'
 import { followBefore, reactionsOnly } from '../core/filters'
 import { request } from './client'
@@ -110,9 +114,15 @@ async function start() {
     submitting.value = false
   }
 }
+const exhausted = computed(
+  () =>
+    !props.draw.snapshot &&
+    props.report?.state === 'failed' &&
+    (props.report.attempts ?? 0) >= maxAttempts,
+)
 const issue = computed(() => {
   const code = props.report?.error
-  if (!code) return ''
+  if (!code || exhausted.value) return ''
   if (code === 'author')
     return t(
       '请断开当前账号，使用原帖作者的 B 站账号扫码。',
@@ -123,6 +133,7 @@ const issue = computed(() => {
       'roundClosed',
       'few',
       'entriesLimit',
+      'reactionLimit',
       'expiredDraw',
       'profileSize',
       'timestamp',
@@ -174,7 +185,7 @@ const issue = computed(() => {
     </p>
     <div
       v-if="
-        !active ||
+        (!active && !exhausted) ||
         logged ||
         qr ||
         (scheduled &&
@@ -264,7 +275,14 @@ const issue = computed(() => {
     <p v-if="problem || issue" role="alert" class="warning">
       {{ problem || issue }}
     </p>
-    <p role="status" v-if="!awaitingRank && (active || started)" class="line">
+    <p v-if="exhausted" role="alert" class="warning">
+      {{ error(Error('attemptsExhausted')) }}
+    </p>
+    <p
+      role="status"
+      v-else-if="!awaitingRank && (active || started)"
+      class="line"
+    >
       <Clock3 :size="18" />{{
         scheduled && current < earliest
           ? t('已预约采集', 'Scheduled') + ' · ' + time(earliest)

@@ -1,5 +1,6 @@
 import type { Event } from './protocol.ts'
 
+export const maxAttempts = 5
 export type Incident = { at: number; detail: string }
 export function drawVersion(e: Event) {
   // Fixed draws already have a round at registration. Signal the lock separately.

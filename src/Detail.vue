@@ -37,7 +37,7 @@ import {
   hash,
   confirmAfter,
   ruleHistory,
-  recordFollow,
+  followCursor,
   type FollowCheck,
 } from '../core/protocol.ts'
 import { collect, connected } from './bridge'
@@ -307,12 +307,14 @@ async function load() {
     loading = false
   }
 }
+let reportVersion = 0
 async function refreshReport() {
+  const version = ++reportVersion
   const current = e.value
   const info = await request<NonNullable<typeof status.value>>(
     'events/' + id + '/status',
   ).catch(() => undefined)
-  if (current !== e.value || !info) return
+  if (version !== reportVersion || current !== e.value || !info) return
   status.value = info
   if (info.incident) incident.value = info.incident
   if (
@@ -327,35 +329,62 @@ async function refreshReport() {
 }
 load()
 let lastRefresh = now()
+let polling = false
+function refreshVisible(force = false) {
+  const draw = e.value
+  const final = !!draw?.result && !pendingReview.value
+  const interval = final
+    ? 60
+    : ready.value ||
+        (draw?.rules.collection && (open.value || pendingReview.value))
+      ? 3
+      : 20
+  if (
+    document.hidden ||
+    draw?.cancellation ||
+    status.value?.expired ||
+    reviewing.value ||
+    busy.value ||
+    invalid.value ||
+    loading ||
+    (polling && !force) ||
+    (!force && current.value - lastRefresh < interval)
+  )
+    return
+  lastRefresh = current.value
+  if (!draw) void load()
+  else {
+    polling = true
+    void refreshReport().then(() => {
+      polling = false
+      if (
+        !final &&
+        draw === e.value &&
+        status.value &&
+        status.value.version !== drawVersion(draw)
+      )
+        void load()
+    })
+  }
+}
+function resume() {
+  current.value = now()
+  if (!document.hidden) refreshVisible(true)
+}
 const watch = setInterval(() => {
   current.value = now()
-  if (
-    current.value - lastRefresh >=
-      (ready.value ||
-      (e.value?.rules.collection && (open.value || pendingReview.value))
-        ? 3
-        : 20) &&
-    !e.value?.cancellation &&
-    (!e.value?.result || pendingReview.value) &&
-    !reviewing.value &&
-    !busy.value &&
-    !invalid.value
-  ) {
-    lastRefresh = current.value
-    if (!e.value) void load()
-    else if (!document.hidden && !status.value?.expired)
-      void refreshReport().then(() => {
-        const draw = e.value
-        if (draw && status.value && status.value.version !== drawVersion(draw))
-          void load()
-      })
-  }
+  refreshVisible()
 }, 1000)
+window.addEventListener('focus', resume)
+document.addEventListener('visibilitychange', resume)
 window.addEventListener('resize', positionActions)
 onUnmounted(() => {
   generation++
   window.removeEventListener('resize', positionActions)
   clearInterval(watch)
+  reportVersion++
+  window.removeEventListener('focus', resume)
+  document.removeEventListener('visibilitychange', resume)
   controller.value?.abort()
 })
 function clear() {
@@ -457,6 +486,7 @@ async function reviewFollows() {
   reviewing.value = true
   reviewError.value = ''
   try {
+    const advance = followCursor(e.value)
     await collect(
       e.value,
       c.signal,
@@ -491,7 +521,7 @@ async function reviewFollows() {
             item.late === late,
           'mismatch',
         )
-        const next = recordFollow(event, item)
+        const next = advance(item)
         pinChecks(next)
         e.value = next
         return item
@@ -1163,12 +1193,13 @@ function compute() {
               <InfoTip
                 v-if="!e.rules.collection"
                 :label="t('名单来源说明', 'About the list source')"
-              >{{
-                t(
-                  '由主办方在本机采集或导入，服务器未独立核实原始记录。',
-                  'The host collects or imports records locally. The server does not independently verify the source.',
-                )
-              }}</InfoTip>
+                >{{
+                  t(
+                    '由主办方在本机采集或导入，服务器未独立核实原始记录。',
+                    'The host collects or imports records locally. The server does not independently verify the source.',
+                  )
+                }}</InfoTip
+              >
             </b>
             <span v-if="e.rules.collection">{{
               t(

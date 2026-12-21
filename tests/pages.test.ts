@@ -44,6 +44,13 @@ test('private binding forwards only approved requests and never falls back to pu
   assert.equal(calls[0].headers.get('X-BFD-Key'), env.BFD_EDGE_KEY)
   assert.equal(calls[0].headers.has('CF-Access-Client-Secret'), false)
   assert.equal(calls[0].redirect, 'manual')
+  assert.equal((await call('/api/events?q=Winter+event')).status, 200)
+  assert.equal(
+    calls.at(-1)?.url,
+    'https://bfd.internal/api/events?q=Winter+event',
+  )
+  assert.equal((await call('/api/events?id=' + 'b'.repeat(64))).status, 200)
+  assert.equal((await call('/api/events?q=' + 'x'.repeat(121))).status, 400)
   assert.equal((await call('/api/events')).status, 502)
   assert.equal((await call('/api/log')).status, 502)
   assert.equal(network.mock.callCount(), 0)
@@ -125,6 +132,7 @@ test('Pages routes only application API paths to the configured origin', async (
   }
   for (const path of [
     '/api/events',
+    '/api/events/' + id + '/confirm',
     '/api/events/' + id + '/freeze',
     '/api/events/' + id + '/amend',
     '/api/events/' + id + '/cancel',

@@ -2,7 +2,7 @@ import JSONbig from 'json-bigint'
 import { webQuery } from './wbi.ts'
 import {
   now,
-  recordFollow,
+  followCursor,
   type Event as Draw,
   type FollowCheck,
 } from './protocol.ts'
@@ -212,6 +212,7 @@ export async function reviewFollowers(
   save: SaveFollow,
   progress: (n: number) => void,
   transport: typeof fetch,
+  commit?: (next: Draw) => void,
 ) {
   check(draw.result?.review?.next, 'mismatch')
   const session = await sourceApi(
@@ -225,6 +226,7 @@ export async function reviewFollowers(
     draw.rules.filters?.followMode === 'afterWithTime'
       ? draw.rules.cutoff
       : undefined
+  const advance = followCursor(draw)
   let current = draw
   while (current.result?.review?.next) {
     signal.throwIfAborted()
@@ -236,14 +238,15 @@ export async function reviewFollowers(
       item.uid === uid && item.following === following && item.late === late,
       'mismatch',
     )
-    current = recordFollow(current, item)
+    current = advance(item)
+    commit?.(current)
   }
 }
 
 export async function capture(
   source: string,
   signal: AbortSignal,
-  progress: (n: number) => void,
+  progress: (n: number, phase?: 'reactions') => void,
   filters: Filters | undefined,
   cutoff: number | undefined,
   transport: typeof fetch,
@@ -286,7 +289,7 @@ export async function capture(
         if (item.action === '赞了') likes.add(uid)
         if (item.action === '转发了') reposts.add(uid)
       }
-      progress(likes.size + reposts.size)
+      progress(likes.size + reposts.size, 'reactions')
       if (!data.has_more) break
       offset = String(data.offset ?? '')
       check(
@@ -306,12 +309,14 @@ export async function capture(
       check(reposts.size === stats?.forward?.count, 'partialReactions')
   }
   const rows: Comment[] = reactionsOnly(filters)
-    ? [...(filters?.like ? likes : reposts)].map((uid) => ({
-        uid,
-        id: uid,
-        ...profiles.get(uid),
-        time: cutoff!,
-      }))
+    ? [...(filters?.like ? likes : reposts)]
+        .filter((uid) => !filters?.repost || reposts.has(uid))
+        .map((uid) => ({
+          uid,
+          id: uid,
+          ...profiles.get(uid),
+          time: cutoff!,
+        }))
     : await comments(
         info,
         video,

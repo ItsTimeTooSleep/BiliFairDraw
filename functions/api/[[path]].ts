@@ -18,7 +18,7 @@ export async function onRequest({ request, env, waitUntil }: Context) {
   const path = url.pathname
   const post = request.method === 'POST'
   const allowed = post
-    ? /^\/api\/events(?:\/[0-9a-f]{64}\/(?:freeze|amend|cancel|incident|checks|profiles|collect|login|session|logout|publication))?$/.test(
+    ? /^\/api\/events(?:\/[0-9a-f]{64}\/(?:confirm|freeze|amend|cancel|incident|checks|profiles|collect|login|session|logout|publication))?$/.test(
         path,
       )
     : request.method === 'GET' &&
@@ -35,6 +35,8 @@ export async function onRequest({ request, env, waitUntil }: Context) {
         (path === '/api/log' && key === 'after' && /^\d{1,15}$/.test(value)) ||
         (path === '/api/events' &&
           ((key === 'before' && /^[1-9]\d{0,14}$/.test(value)) ||
+            (key === 'q' && value.length <= 120) ||
+            (key === 'id' && /^[a-f0-9]{64}$/.test(value)) ||
             (key === 'source' && /^(?:BV\w{10}|[1-9]\d{0,19})$/.test(value))))
       )
     )
@@ -73,7 +75,10 @@ export async function onRequest({ request, env, waitUntil }: Context) {
       headers.set('CF-Access-Client-Secret', env.CF_ACCESS_CLIENT_SECRET)
     }
     const cache =
-      !post && typeof caches !== 'undefined'
+      !post &&
+      !query.has('q') &&
+      !query.has('id') &&
+      typeof caches !== 'undefined'
         ? (caches as CacheStorage & { default?: Cache }).default
         : undefined
     const publicHeaders = {

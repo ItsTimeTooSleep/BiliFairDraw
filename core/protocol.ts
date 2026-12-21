@@ -565,20 +565,7 @@ export function reviewResult(
         break
       }
       const item = checks[decisions.size]
-      check(
-        item &&
-          item.uid === uid &&
-          typeof item.following === 'boolean' &&
-          Number.isSafeInteger(item.at) &&
-          item.at >= at &&
-          item.at < 4102444800 &&
-          (timed
-            ? Object.keys(item).length === 4 &&
-              typeof item.late === 'boolean' &&
-              (!item.late || item.following)
-            : Object.keys(item).length === 3 && !Object.hasOwn(item, 'late')),
-        'invalid',
-      )
+      validateFollow(item, uid, at, timed)
       at = item.at
       decisions.set(uid, passedFollow(item))
     }
@@ -586,6 +573,72 @@ export function reviewResult(
   }
   check(decisions.size === checks.length, 'invalid')
   return { ranking, review }
+}
+
+function validateFollow(
+  item: FollowCheck,
+  uid: string,
+  at: number,
+  timed: boolean,
+) {
+  check(
+    item &&
+      item.uid === uid &&
+      typeof item.following === 'boolean' &&
+      Number.isSafeInteger(item.at) &&
+      item.at >= at &&
+      item.at < 4102444800 &&
+      (timed
+        ? Object.keys(item).length === 4 &&
+          typeof item.late === 'boolean' &&
+          (!item.late || item.following)
+        : Object.keys(item).length === 3 && !Object.hasOwn(item, 'late')),
+    'invalid',
+  )
+}
+
+// For sequential writes to a verified draw. The cursor owns its mutable arrays.
+// Discard it on a failed write. Verification always replays the independent full list.
+export function followCursor(event: Event) {
+  const result = event.result,
+    saved = result?.review
+  check(result && saved?.next, 'locked')
+  const { order } = saved
+  const checks = saved.checks.slice()
+  const ranking = result.ranking.slice()
+  const decisions = new Map(
+    checks.map((item) => [item.uid, passedFollow(item)]),
+  )
+  const limit = event.rules.count + event.rules.reserves
+  let index = order.indexOf(saved.next)
+  check(index >= 0, 'locked')
+  return (item: FollowCheck): Event => {
+    const uid = order[index]
+    check(
+      uid && ranking.length < limit && uid === item.uid && !decisions.has(uid),
+      'locked',
+    )
+    validateFollow(
+      item,
+      uid,
+      checks.at(-1)?.at ?? atRound(event.round),
+      event.rules.filters?.followMode === 'afterWithTime',
+    )
+    checks.push(item)
+    decisions.set(uid, passedFollow(item))
+    while (
+      index < order.length &&
+      ranking.length < limit &&
+      decisions.has(order[index])
+    ) {
+      const current = order[index++]
+      if (decisions.get(current)) ranking.push(current)
+    }
+    const review: FollowReview = { order, checks }
+    if (index < order.length && ranking.length < limit)
+      review.next = order[index]
+    return { ...event, result: { beacon: result.beacon, ranking, review } }
+  }
 }
 
 // Only call with an already verified draw or a trusted persisted state.
@@ -782,15 +835,15 @@ export function append(last: LogRow | undefined, e: Event, at: number): LogRow {
   }
   return { ...data, head: hash(data) }
 }
-export function audit(rows: LogRow[], old: LogRow[] = []) {
-  check(rows.length >= old.length, 'rollback')
+// A running audit retains only the previous head and last state per activity.
+// Discard this instance if a page fails validation.
+export function createLogAudit() {
+  let sequence = 0,
+    previous = '0'.repeat(64)
   const seen = new Map<string, string>()
-  rows.forEach(({ head, ...row }, i) => {
+  function push({ head, ...row }: LogRow) {
     check(
-      row.seq === i + 1 &&
-        row.prev === (rows[i - 1]?.head ?? '0'.repeat(64)) &&
-        head === hash(row) &&
-        (!old[i] || old[i].head === head),
+      row.seq === sequence + 1 && row.prev === previous && head === hash(row),
       'fork',
     )
     const state = seen.get(row.id)
@@ -808,5 +861,25 @@ export function audit(rows: LogRow[], old: LogRow[] = []) {
       'duplicate',
     )
     seen.set(row.id, row.kind)
+    sequence = row.seq
+    previous = head
+  }
+  return {
+    push,
+    get sequence() {
+      return sequence
+    },
+    get head() {
+      return previous
+    },
+  }
+}
+
+export function audit(rows: LogRow[], old: LogRow[] = []) {
+  check(rows.length >= old.length, 'rollback')
+  const chain = createLogAudit()
+  rows.forEach((row, i) => {
+    check(!old[i] || old[i].head === row.head, 'fork')
+    chain.push(row)
   })
 }

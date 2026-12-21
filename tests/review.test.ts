@@ -10,6 +10,8 @@ import {
   verify,
   resolveDraw,
   recordFollow,
+  followCursor,
+  createLogAudit,
   reviewResult,
   append,
   audit,
@@ -330,4 +332,55 @@ test('author checks pause on unknown responses, resume at the same UID and stop 
   await run()
   assert.deepEqual(calls, [order[0], order[1], order[1], order[2]])
   assert.deepEqual(current.result!.ranking, order.slice(1, 3))
+})
+
+test('incremental decisions agree with replay across duplicate tickets and restarts', async () => {
+  const draw = await rank()
+  const order = ['10', '11', '10', '12', '13', '11', '13', '14']
+  const rules = { ...reviewRules, count: 4, reserves: 1 }
+  let e: Event = {
+    ...draw,
+    rules,
+    result: {
+      beacon: signed.beacon,
+      ...reviewResult(rules, draw.round, order, []),
+    },
+  }
+  let advance = followCursor(e)
+  for (const [i, uid] of ['10', '11', '12', '13', '14'].entries()) {
+    const item = { uid, following: i % 2 === 0, at: at + i }
+    const expected = recordFollow(e, item)
+    e = advance(item)
+    assert.deepEqual(e, expected)
+    if (i === 1) advance = followCursor(e)
+  }
+  assert.equal(e.result?.review?.next, undefined)
+  assert.deepEqual(e.result?.ranking, ['10', '10', '12', '14'])
+})
+test('ten thousand sequential checks preserve the ranked input and final replay', async () => {
+  const draw = await rank()
+  const order = Array.from({ length: 10000 }, (_, i) => String(i + 1))
+  const result = {
+    beacon: signed.beacon,
+    ...reviewResult(reviewRules, draw.round, order, []),
+  }
+  const advance = followCursor({ ...draw, result })
+  let latest: Event = draw
+  for (const uid of order) latest = advance({ uid, at, following: false })
+  assert.equal(result.review.checks.length, 0)
+  assert.deepEqual(
+    latest.result?.review,
+    reviewResult(reviewRules, draw.round, order, latest.result!.review!.checks)
+      .review,
+  )
+})
+test('incremental log audit continues from a previously verified page', () => {
+  const first = append(undefined, base, base.registered)
+  const second = append(first, frozen, signed.at)
+  const chain = createLogAudit()
+  chain.push(first)
+  assert.equal(chain.sequence, 1)
+  chain.push(second)
+  assert.equal(chain.head, second.head)
+  assert.throws(() => chain.push(first), /fork/)
 })

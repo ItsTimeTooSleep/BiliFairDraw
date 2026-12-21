@@ -100,12 +100,24 @@ export function error(e: any) {
       'Complete the verification and try again.',
     ),
     capacity: t(
-      '暂时无法接受新任务，请稍后再试。现有开奖不受影响。',
-      'New jobs are paused. Try again later. Existing draws continue.',
+      '暂时无法接受新任务，请稍后再试。已锁定的活动会继续开奖。',
+      'New jobs are paused. Try again later. Locked draws continue.',
     ),
     quota: t(
-      '已达使用上限，请稍后再试或使用本地采集。',
-      'Usage limit reached. Try later or collect locally.',
+      '已达创建上限，请稍后再试，或先完成已有活动。',
+      'Draw limit reached. Try later or finish an existing draw.',
+    ),
+    collectQuota: t(
+      '过去 24 小时的采集额度已用完，请在额度恢复后重试。',
+      'Collection quota reached for the last 24 hours. Retry when it resets.',
+    ),
+    attemptsExhausted: t(
+      '本场采集次数已用完，无法继续采集。可取消本场并说明原因。',
+      'No collection attempts remain. You can cancel this draw and explain why.',
+    ),
+    reactionLimit: t(
+      '原帖的点赞和转发记录合计超过 100,000 条，服务器无法完成采集。',
+      'The post exceeds the server limit of 100,000 likes and reposts combined.',
     ),
     throttled: t(
       '操作太频繁，请稍后重试。',

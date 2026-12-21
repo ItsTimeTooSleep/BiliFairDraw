@@ -43,6 +43,9 @@ export async function request<T>(
     if (
       [
         'entriesLimit',
+        'reactionLimit',
+        'attemptsExhausted',
+        'collectQuota',
         'challenge',
         'capacity',
         'throttled',
@@ -68,7 +71,7 @@ export async function request<T>(
     throw Error(
       (
         {
-          503: 'timestamp',
+          503: path.endsWith('/freeze') ? 'timestamp' : 'network',
           403: creating ? 'invite' : 'forbidden',
           409: creating ? 'duplicate' : 'locked',
           404: 'missing',

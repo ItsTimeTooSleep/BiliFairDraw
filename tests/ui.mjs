@@ -1882,6 +1882,21 @@ try {
   await page.locator('form button').click()
   await see('冬日观众回馈')
   await fit()
+  await see('日志链已核对')
+  const full = page.waitForResponse(
+    (response) => response.url() === url + '/api/log?after=0',
+  )
+  await page.getByRole('button', { name: '完整核对日志' }).click()
+  await full
+  await see('日志链已核对')
+  const refresh = page.waitForResponse((response) =>
+    response.url().startsWith(url + '/api/log?after='),
+  )
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  assert.ok(
+    Number(new URL((await refresh).url()).searchParams.get('after')) > 0,
+  )
+  await see('日志链已核对')
   await snap('admin')
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await browser.setOffline(true)
@@ -2532,6 +2547,16 @@ try {
     await see('名单来源 · 服务器直接采集')
     await fit()
 
+    // A final proof is immutable, but the host can still publish an incident.
+    const notice = await hosted.app.inject({
+      method: 'POST',
+      url: '/api/events/' + event.id + '/incident',
+      headers: { authorization: 'Bearer ' + token },
+      payload: { rulesHash: event.rulesHash, detail: '开奖后更新发货安排' },
+    })
+    assert.equal(notice.statusCode, 200)
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await see('开奖后更新发货安排')
     // A separate draw on the same test origin exercises the creation-time reservation.
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.goto(site + '/create')
@@ -2572,6 +2597,25 @@ try {
       (await hosted.app.inject(path + '/collection')).json().state,
       'scheduled',
     )
+    const statusPath = site + path + '/status'
+    const metadata = (await hosted.app.inject(path + '/status')).json()
+    await page.route(statusPath, (route) =>
+      route.fulfill({
+        json: {
+          ...metadata,
+          report: {
+            ...metadata.report,
+            attempts: 5,
+            state: 'failed',
+            error: 'timestamp',
+          },
+        },
+      }),
+    )
+    await page.reload()
+    await see('本场采集次数已用完')
+    assert.equal(await page.locator('.server-task button.primary').count(), 0)
+    await page.unroute(statusPath)
     await page.goto(drawURL(scheduled, site))
     await see('drand quicknet #' + auto.round)
     await fit()
@@ -2580,6 +2624,37 @@ try {
     await page.clock.setFixedTime(new Date(serverClock * 1000))
     await page.reload()
     await see('预定轮次前未锁定名单')
+    // Restore the browser state just before the response to the original creation.
+    await page.evaluate(({ id, rules }) => {
+      sessionStorage.drawInstance = rules.instance
+      sessionStorage.draft = JSON.stringify({
+        source: rules.source,
+        title: rules.title,
+        fixed: true,
+        server: true,
+        auto: true,
+        drawTime: '2020-01-01 12:00',
+      })
+      localStorage.setItem('pending.' + id, localStorage.getItem('owner.' + id))
+      localStorage.removeItem('owner.' + id)
+    }, auto)
+    await page.goto(site + '/create')
+    await page.waitForURL(site + '/manage/' + auto.id + '#' + auto.rulesHash)
+    await see('预定轮次前未锁定名单')
+    assert.equal((await hosted.app.inject('/api/events')).json().length, 2)
+    await page.goto(site + '/draws')
+    await page.getByRole('checkbox', { name: '我发起的' }).check()
+    const mine = page.waitForResponse(
+      (response) => response.url() === site + '/api/events?id=' + auto.id,
+    )
+    await page.getByRole('searchbox').fill('定时自动开奖')
+    await mine
+    await page
+      .locator('.event')
+      .filter({ hasText: '定时自动开奖' })
+      .locator('.mine')
+      .waitFor()
+    assert.equal(await page.locator('.event').count(), 1)
     await page.goto(pathToFileURL(verifierFile).href)
     await page.locator('.drop input').setInputFiles({
       name: 'schedule.json',

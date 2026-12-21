@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
 import { drawLocation } from './drawLinks'
-import { computed, ref, reactive, watch, nextTick, toRef } from 'vue'
+import {
+  computed,
+  ref,
+  reactive,
+  watch,
+  nextTick,
+  toRef,
+  onUnmounted,
+} from 'vue'
 import {
   TvMinimal,
   Gift,
@@ -21,6 +29,7 @@ import {
   Puzzle,
 } from 'lucide-vue-next'
 import {
+  drawId,
   now,
   registerDraw,
   roundFor,
@@ -52,6 +61,7 @@ import PrizeSummary from './PrizeSummary.vue'
 import SlotInput from './SlotInput.vue'
 import { prizeTitle } from './prizes'
 import { request } from './client'
+import { recoverRegistration, rememberRegistration } from './registration'
 import { profileNotice } from './profiles'
 import { connected } from './bridge'
 import { t, local, time, busy, run } from './ui'
@@ -196,6 +206,27 @@ const filterErrors = computed<FieldErrors>(() =>
       )
     : {},
 )
+const recovering = ref(false)
+const recoveryFailed = ref(false)
+let mounted = true
+onUnmounted(() => {
+  mounted = false
+})
+async function recover() {
+  const id = drawId(rules.value.source, instance)
+  if (!localStorage.getItem('pending.' + id)) return
+  recovering.value = true
+  recoveryFailed.value = false
+  try {
+    const event = await recoverRegistration(id)
+    if (event && mounted) await router.replace(drawLocation(event, true))
+  } catch {
+    recoveryFailed.value = true
+  } finally {
+    recovering.value = false
+  }
+}
+void recover()
 function next() {
   run(async () => {
     checkedAt.value = now()
@@ -217,34 +248,46 @@ function next() {
 }
 async function submit() {
   await run(async () => {
-    const { id } = registerDraw(rules.value, checkedAt.value)
+    const submitted = rules.value
+    const { id } = registerDraw(submitted, checkedAt.value)
     const key = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
       b.toString(16).padStart(2, '0'),
     ).join('')
     const storage = 'owner.' + id
-    const owner =
-      localStorage.getItem(storage) ||
-      localStorage.getItem('pending.' + id) ||
-      key
+    const prior = localStorage.getItem('pending.' + id)
+    const owner = localStorage.getItem(storage) || prior || key
     localStorage.setItem('pending.' + id, owner)
     const e = await request<Event>(
       'events',
-      rules.value,
+      submitted,
       owner,
       invite.value,
     ).catch((err) => {
       if (err.message === 'duplicate') sessionStorage.removeItem('drawInstance')
+      if (
+        !prior &&
+        [
+          'quota',
+          'collectQuota',
+          'invite',
+          'scheduleWindow',
+          'challenge',
+          'capacity',
+          'throttled',
+          'drawAt',
+          'filtersStart',
+          'localCreateRejected',
+          'createRejected',
+          'time',
+        ].includes(err.message)
+      )
+        localStorage.removeItem('pending.' + id)
       throw err
     })
     await validate(e)
-    const expected = registerDraw(rules.value, e.registered)
+    const expected = registerDraw(submitted, e.registered)
     check(e.rulesHash === expected.rulesHash && !e.snapshot, 'mismatch')
-    localStorage.setItem(storage, owner)
-    localStorage.setItem('rules.' + e.id, e.rulesHash)
-    localStorage.removeItem('pending.' + e.id)
-    sessionStorage.removeItem('drawInstance')
-    sessionStorage.removeItem('draft')
-    sessionStorage.removeItem('options')
+    rememberRegistration(e, owner)
     await router.push(drawLocation(e, true))
   })
 }
@@ -270,7 +313,25 @@ async function submit() {
           </div></template
         >
       </div>
-      <Transition name="step" mode="out-in">
+      <p role="status" class="body" v-if="recovering">
+        {{
+          t('正在确认上次创建的活动…', 'Checking your previous registration…')
+        }}
+      </p>
+      <p v-if="recoveryFailed" class="warning" role="alert">
+        {{
+          t(
+            '暂时无法确认上次创建结果，请先重试。',
+            'Unable to confirm your previous draw. Please try again.',
+          )
+        }}
+        <button class="text" @click="recover">{{ t('重试', 'Retry') }}</button>
+      </p>
+      <Transition
+        v-if="!recovering && !recoveryFailed"
+        name="step"
+        mode="out-in"
+      >
         <form
           v-if="step === 1"
           key="setup"
