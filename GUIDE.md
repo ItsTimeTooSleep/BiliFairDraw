@@ -99,6 +99,8 @@
 
 ### Cloudflare Pages 与独立 VPS
 
+官方站点通过 Workers VPC 私网连接。部署时按第 1 步构建，在生产 Pages Functions 设置 `BFD_ORIGIN`、加密变量 `TURNSTILE_SECRET`、`BFD_EDGE_KEY` 和指向内部 Worker 的服务绑定 `BFD_PRIVATE_API`。构建时设置 `VITE_TURNSTILE_SITE_KEY`。内部 Worker 只将业务请求转发到指定的 VPC Service。此模式无需源站公网域名和 Access 凭据，跳过第 2、3 步。以下第 2、3 步适用于使用独立 HTTPS 源站的部署。
+
 1. 将 Pages 项目根目录设为本前端目录，使用 Node.js 24、pnpm 10，构建命令为 `pnpm build`，输出目录为 `dist`。设置构建变量 `BFD_ORIGIN` 为用户实际访问的 HTTPS 源，绑定该自定义域名。不要在输出根目录加入 `404.html`，以保留深层路由回退。
 2. 在 Pages Functions 运行环境设置 `BFD_API_ORIGIN` 为另一个 HTTPS 源，指向 VPS 的 API 入口，值不含路径和 /api。使用支持 Functions 的 Pages Git 集成或从本目录运行 Wrangler 部署，单独上传静态目录不会转发请求。预览环境如需联调，使用独立的测试服务。
 3. 构建时还需设置公开变量 `VITE_TURNSTILE_SITE_KEY`，在 Turnstile 绑定公开站点主机名。运行时设置相同的 `BFD_ORIGIN` 和独立的 `BFD_API_ORIGIN`，两个源均不带尾斜线。为 Functions 设置四项加密 Secret，即 `TURNSTILE_SECRET`、`CF_ACCESS_CLIENT_ID`、`CF_ACCESS_CLIENT_SECRET` 和与后端一致的 `BFD_EDGE_KEY`（至少 32 个随机字符）。不要给 Secret 添加 VITE_ 前缀。缺少配置时代理拒绝转发，预览部署使用单独的测试配置。

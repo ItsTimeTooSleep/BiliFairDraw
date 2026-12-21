@@ -2,6 +2,46 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { onRequest } from '../functions/api/[[path]].ts'
 
+test('private binding forwards only approved requests and never falls back to public fetch', async (t) => {
+  const network = t.mock.method(globalThis, 'fetch', async () => {
+    throw Error('unexpected public request')
+  })
+  const calls: Request[] = []
+  const env = {
+    BFD_ORIGIN: 'https://draw.test',
+    BFD_EDGE_KEY: 'a'.repeat(64),
+    TURNSTILE_SECRET: 'secret',
+    BFD_PRIVATE_API: {
+      async fetch(request: Request) {
+        calls.push(request)
+        if (request.url.endsWith('/log')) throw Error('offline')
+        return Response.json([])
+      },
+    },
+  }
+  const call = (path: string, method = 'GET') =>
+    onRequest({
+      env,
+      request: new Request(env.BFD_ORIGIN + path, {
+        method,
+        headers: {
+          'CF-Connecting-IP': '192.0.2.5',
+          'CF-Access-Client-Secret': 'untrusted',
+          'X-BFD-Key': 'untrusted',
+        },
+      }),
+    })
+  assert.equal((await call('/api/admin')).status, 404)
+  assert.equal((await call('/api/events', 'POST')).status, 403)
+  assert.equal(calls.length, 0)
+  assert.equal((await call('/api/events?before=9')).status, 200)
+  assert.equal(calls[0].url, 'https://bfd.internal/api/events?before=9')
+  assert.equal(calls[0].headers.get('X-BFD-Key'), env.BFD_EDGE_KEY)
+  assert.equal(calls[0].headers.has('CF-Access-Client-Secret'), false)
+  assert.equal((await call('/api/log')).status, 502)
+  assert.equal(network.mock.callCount(), 0)
+})
+
 test('Pages routes only application API paths to the configured origin', async (t) => {
   const origin = 'https://draw.example'
   const api = 'https://api.example'

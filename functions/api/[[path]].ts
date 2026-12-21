@@ -1,6 +1,7 @@
 type Context = {
   request: Request
   env: {
+    BFD_PRIVATE_API?: { fetch(request: Request): Promise<Response> }
     BFD_API_ORIGIN?: string
     BFD_ORIGIN?: string
     BFD_EDGE_KEY?: string
@@ -42,27 +43,35 @@ export async function onRequest({ request, env, waitUntil }: Context) {
   }
   url.search = query.toString()
   try {
-    const upstream = new URL(env.BFD_API_ORIGIN || '')
+    const service = env.BFD_PRIVATE_API
     const ip = request.headers.get('CF-Connecting-IP')
     if (
-      upstream.protocol !== 'https:' ||
-      upstream.origin === url.origin ||
-      upstream.origin !== env.BFD_API_ORIGIN ||
       !ip ||
       url.origin !== env.BFD_ORIGIN ||
       !env.BFD_EDGE_KEY ||
       env.BFD_EDGE_KEY.length < 32 ||
-      !env.CF_ACCESS_CLIENT_ID ||
-      !env.CF_ACCESS_CLIENT_SECRET ||
       !env.TURNSTILE_SECRET
     )
       return fail(502)
     const headers = new Headers({
-      'CF-Access-Client-Id': env.CF_ACCESS_CLIENT_ID,
-      'CF-Access-Client-Secret': env.CF_ACCESS_CLIENT_SECRET,
       'X-BFD-Key': env.BFD_EDGE_KEY,
       'X-BFD-IP': ip,
     })
+    let upstream = 'https://bfd.internal'
+    if (!service) {
+      const endpoint = new URL(env.BFD_API_ORIGIN || '')
+      if (
+        endpoint.protocol !== 'https:' ||
+        endpoint.origin === url.origin ||
+        endpoint.origin !== env.BFD_API_ORIGIN ||
+        !env.CF_ACCESS_CLIENT_ID ||
+        !env.CF_ACCESS_CLIENT_SECRET
+      )
+        return fail(502)
+      upstream = endpoint.origin
+      headers.set('CF-Access-Client-Id', env.CF_ACCESS_CLIENT_ID)
+      headers.set('CF-Access-Client-Secret', env.CF_ACCESS_CLIENT_SECRET)
+    }
     const cache =
       !post && typeof caches !== 'undefined'
         ? (caches as CacheStorage & { default?: Cache }).default
@@ -119,13 +128,17 @@ export async function onRequest({ request, env, waitUntil }: Context) {
           return fail(403, 'challenge')
       }
     }
-    const response = await fetch(new URL(path + url.search, upstream), {
+    const target = new URL(path + url.search, upstream)
+    const init: RequestInit = {
       method: request.method,
       headers,
       body: request.body,
       redirect: 'error',
       signal: AbortSignal.timeout(65000),
-    })
+    }
+    const response = service
+      ? await service.fetch(new Request(target, init))
+      : await fetch(target, init)
     if (!response.headers.get('content-type')?.startsWith('application/json'))
       return fail(502)
     const reply = new Response(response.body, {
