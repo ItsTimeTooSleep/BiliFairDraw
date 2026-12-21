@@ -60,6 +60,12 @@ import ChangeHistory from './ChangeHistory.vue'
 import AmendDraw from './AmendDraw.vue'
 import ExtensionHelp from './ExtensionHelp.vue'
 import Participants from './Participants.vue'
+import {
+  readDraft,
+  saveDraft,
+  removeDraft,
+  type ParticipantDraft,
+} from './participantCache'
 import { profilesFor } from '../core/profiles.ts'
 import Result from './Result.vue'
 import ServerCollection from './ServerCollection.vue'
@@ -107,7 +113,9 @@ const status = shallowRef<{
   publication?: Publication
   report?: CollectionReport
 }>()
-const method = ref<'extension' | 'import'>('extension')
+const method = ref<ParticipantDraft['method']>('extension')
+const cacheState = ref<'' | 'saved' | 'failed'>('')
+let generation = 0
 // Only the current management view may reuse unpublished names for copying.
 const localNames = shallowRef<ReadonlyMap<string, string>>()
 const controller = shallowRef<AbortController>(),
@@ -122,7 +130,9 @@ const staged = ref(0),
   draft = shallowRef<Entry[]>([]),
   rawCount = ref(0),
   consent = ref(false)
-const list = computed(() => e.value?.snapshot?.entries || draft.value)
+const list = computed(
+  () => e.value?.snapshot?.entries || (owner.value ? draft.value : []),
+)
 const open = computed(
   () => e.value && !e.value.snapshot && current.value > e.value.rules.cutoff,
 )
@@ -253,6 +263,10 @@ async function load() {
       acceptRules(event)
       if (event.snapshot && !saved)
         localStorage.setItem('pin.' + id, hash(base))
+      if (owner.value && !event.rules.collection) {
+        if (event.snapshot && !initial?.snapshot) clear()
+        else if (!initial && !event.snapshot) void restore(event)
+      }
       void refreshReport()
       invalid.value = false
       failure.value = ''
@@ -273,6 +287,14 @@ async function refreshReport() {
   ).catch(() => undefined)
   if (current !== e.value || !info) return
   status.value = info
+  if (
+    info.expired &&
+    manage &&
+    key &&
+    !current?.snapshot &&
+    !current?.rules.collection
+  )
+    clear()
   if (info.report?.method) report.value = info.report
 }
 load()
@@ -312,11 +334,15 @@ const watch = setInterval(() => {
 }, 1000)
 window.addEventListener('resize', positionActions)
 onUnmounted(() => {
+  generation++
   window.removeEventListener('resize', positionActions)
   clearInterval(watch)
   controller.value?.abort()
 })
 function clear() {
+  generation++
+  cacheState.value = ''
+  void removeDraft(id).catch(() => {})
   staged.value = 0
   display.value = []
   publishProfiles.value = false
@@ -324,17 +350,32 @@ function clear() {
   rawCount.value = 0
   consent.value = false
 }
-function stage(
-  rows: Entry[],
-  count: number,
-  started: number,
-  profiles: Profile[],
-) {
-  display.value = profiles
-  staged.value = started
-  draft.value = rows
-  rawCount.value = count
-  if (!draft.value.length)
+async function restore(event: Draw) {
+  const version = generation
+  const saved = await readDraft(event).catch(() => undefined)
+  if (saved && version === generation && !controller.value && !staged.value)
+    stage(saved, true)
+}
+function stage(data: ParticipantDraft, restored = false) {
+  if (!owner.value || !e.value || e.value.snapshot) return
+  const version = ++generation
+  consent.value = publishProfiles.value = false
+  method.value = data.method
+  display.value = data.profiles
+  staged.value = data.started
+  draft.value = data.entries
+  rawCount.value = data.count
+  cacheState.value = restored ? 'saved' : ''
+  if (restored) return
+  void saveDraft(e.value, data).then(
+    () => {
+      if (version === generation) cacheState.value = 'saved'
+    },
+    () => {
+      if (version === generation) cacheState.value = 'failed'
+    },
+  )
+  if (!data.entries.length)
     toast(t('没有符合条件的评论', 'No eligible comments'))
 }
 async function file(ev: Event) {
@@ -343,19 +384,20 @@ async function file(ev: Event) {
   el.value = ''
   if (!f) return
   importer.value?.close()
-  clear()
+  const version = ++generation
   try {
     check(f.size < 10500000)
     const started = now(),
       rows = parseRecords(await f.text())
+    if (version !== generation) return
     const entries = selectComments(rows, e.value!.rules)
-    method.value = 'import'
-    stage(
+    stage({
+      method: 'import',
       entries,
-      rows.length,
+      count: rows.length,
       started,
-      profilesFor(entries, rows, noComments.value),
-    )
+      profiles: profilesFor(entries, rows, noComments.value),
+    })
   } catch (err) {
     toast(error((err as Error).message === 'metadata' ? err : Error('records')))
   }
@@ -363,7 +405,8 @@ async function file(ev: Event) {
 async function grab() {
   if (!connected.value) return installer.value?.show()
   if (!e.value || !owner.value) return
-  clear()
+  const version = ++generation
+  consent.value = false
   const c = new AbortController(),
     started = now()
   controller.value = c
@@ -376,10 +419,8 @@ async function grab() {
       undefined,
       true,
     )
-    if (!c.signal.aborted) {
-      method.value = 'extension'
-      stage(entries, count, started, profiles)
-    }
+    if (!c.signal.aborted && version === generation)
+      stage({ method: 'extension', entries, count, started, profiles })
   } catch (err) {
     if (!c.signal.aborted) toast(error(Error(captureError(err))))
   } finally {
@@ -991,6 +1032,23 @@ function compute() {
               {{ t('排除或合并', 'Excluded or merged') }}
               {{ rawCount - draft.length }}
             </p>
+            <small v-if="cacheState === 'saved'" class="muted">
+              {{ t('名单已保存在此浏览器', 'List saved in this browser') }} ·
+              {{
+                method === 'import'
+                  ? t('导入于', 'Imported')
+                  : t('获取于', 'Collected')
+              }}
+              {{ time(staged) }}
+            </small>
+            <p v-if="cacheState === 'failed'" class="warning" role="status">
+              {{
+                t(
+                  '此浏览器未能保存本次名单，刷新后需要重新获取。',
+                  'This browser could not save the list. Collect it again after reloading.',
+                )
+              }}
+            </p>
 
             <p v-if="shortfall" class="warning">
               {{
@@ -1082,7 +1140,7 @@ function compute() {
             :entries="list"
             :preview="display"
           />
-          <div class="confirm" v-if="owner && canSubmit">
+          <div class="confirm" v-if="owner && canSubmit && !controller">
             <p class="muted">
               {{
                 e.rules.filters?.followMode

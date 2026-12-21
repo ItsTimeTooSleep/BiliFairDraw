@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref, nextTick, onUnmounted, useId } from 'vue'
+import { computed, ref, nextTick, onUnmounted, useId, watch } from 'vue'
 import { Info } from 'lucide-vue-next'
-defineProps<{ label: string }>()
+const props = defineProps<{ label?: string; disabled?: boolean }>()
 const id = useId(),
   button = ref<HTMLElement>(),
   bubble = ref<HTMLElement>()
@@ -20,9 +20,10 @@ function locate() {
     r.bottom + h + 14 <= innerHeight ? r.bottom + 5 : Math.max(8, r.top - h - 5)
   position.value = { left: left + 'px', top: top + 'px' }
 }
-function show() {
+function show(event: Event) {
   clearTimeout(timer)
-  if (open.value) return
+  if (props.disabled || open.value) return
+  button.value = event.currentTarget as HTMLElement
   open.value = true
   nextTick(locate)
   window.addEventListener('resize', locate)
@@ -47,36 +48,49 @@ function outside(e: PointerEvent) {
     hide()
 }
 function touch(e: PointerEvent) {
-  if (e.pointerType === 'touch') show()
+  if (e.pointerType === 'touch') show(e)
 }
 function escape(e: KeyboardEvent) {
   if (e.key === 'Escape') hide()
+}
+function keepOpen() {
+  clearTimeout(timer)
 }
 function leave() {
   clearTimeout(timer)
   timer = window.setTimeout(hide, 120)
 }
+const bindings = computed(() => ({
+  'aria-describedby': open.value ? id : undefined,
+  onMouseenter: show,
+  onMouseleave: leave,
+  onFocus: show,
+  onBlur: hide,
+}))
+watch(
+  () => props.disabled,
+  (disabled) => {
+    if (disabled && open.value) hide()
+  },
+)
 onUnmounted(hide)
 </script>
 <template>
-  <component
-    :is="$slots.trigger ? 'span' : 'button'"
-    ref="button"
-    :type="$slots.trigger ? undefined : 'button'"
-    :class="$slots.trigger ? 'tip-trigger' : 'info'"
-    :role="$slots.trigger ? 'img' : undefined"
-    :tabindex="$slots.trigger ? 0 : undefined"
-    :aria-label="label"
-    :aria-describedby="open ? id : undefined"
-    @mouseenter="show"
-    @mouseleave="leave"
-    @focus="show"
-    @pointerdown="touch"
-    @click="!$slots.trigger && show()"
-    @blur="hide"
-  >
-    <slot name="trigger"><Info :size="16" /></slot>
-  </component>
+  <slot name="control" :bindings="bindings">
+    <component
+      :is="$slots.trigger ? 'span' : 'button'"
+      :type="$slots.trigger ? undefined : 'button'"
+      :class="$slots.trigger ? 'tip-trigger' : 'info'"
+      :role="$slots.trigger ? 'img' : undefined"
+      :tabindex="$slots.trigger ? 0 : undefined"
+      :aria-label="label"
+      v-bind="bindings"
+      @pointerdown="touch"
+      @click="!$slots.trigger && show($event)"
+    >
+      <slot name="trigger"><Info :size="16" /></slot>
+    </component>
+  </slot>
   <Teleport to="body">
     <span
       v-if="open"
@@ -85,7 +99,8 @@ onUnmounted(hide)
       :id="id"
       :style="position"
       class="tip"
-      @mouseenter="show"
+      :class="{ multiline: $slots.control }"
+      @mouseenter="keepOpen"
       @mouseleave="leave"
       ><slot
     /></span>
@@ -125,5 +140,12 @@ onUnmounted(hide)
   padding: 10px 13px;
   border-radius: 10px;
   overflow-wrap: anywhere;
+}
+.multiline {
+  white-space: pre-wrap;
+  max-width: min(420px, calc(100vw - 20px));
+  max-height: 42vh;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 </style>

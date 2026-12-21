@@ -57,7 +57,15 @@ globalThis.fetch = async (input) => {
       rpid_str: (123456789012345678n + BigInt(n)).toString(),
       mid: n + 10,
       ctime: 1700000000 + n,
-      content: { message: n === 0 || n === 20 || n === 1 ? '抽奖' : '普通' },
+      content: {
+        message:
+          n === 0
+            ? '抽奖！希望大家都能收到喜欢的礼物。\n' +
+              '这是需要展开才能看全的评论。'.repeat(6)
+            : n === 20 || n === 1
+              ? '抽奖'
+              : '普通',
+      },
       member: {
         uname: '观众' + n,
         avatar: 'https://i0.hdslb.com/bfs/face/test.jpg',

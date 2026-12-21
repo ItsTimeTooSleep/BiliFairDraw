@@ -5,6 +5,7 @@ import type { Entry } from '../core/protocol.ts'
 import type { Profile } from '../core/filters.ts'
 import { sourceURL } from './drawLinks'
 import { copy, t, time } from './ui'
+import InfoTip from './InfoTip.vue'
 
 const props = defineProps<{
   entry: Entry
@@ -15,6 +16,52 @@ const props = defineProps<{
   reserve?: boolean
 }>()
 const expanded = ref(false)
+const excerpt = ref<HTMLElement>()
+const truncated = ref(false)
+const collapsing = ref(false)
+let motion: Animation | undefined
+watch(
+  [excerpt, () => props.profile?.text],
+  ([el], _, cleanup) => {
+    if (!el) return
+    const observer = new ResizeObserver(() => {
+      if (!expanded.value && !collapsing.value)
+        truncated.value = el.scrollHeight > el.clientHeight
+    })
+    observer.observe(el)
+    cleanup(() => {
+      observer.disconnect()
+      motion?.cancel()
+      collapsing.value = false
+    })
+  },
+  { flush: 'post' },
+)
+function toggleComment() {
+  const el = excerpt.value
+  if (!el || !truncated.value) return
+  const from = el.getBoundingClientRect().height
+  motion?.cancel()
+  expanded.value = !expanded.value
+  collapsing.value = false
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  // Keep the full text visible until the last frame of the collapse.
+  collapsing.value = !expanded.value
+  const to = expanded.value
+    ? el.scrollHeight + 'px'
+    : props.award
+      ? '3lh'
+      : '1lh'
+  motion = el.animate([{ height: from + 'px' }, { height: to }], {
+    duration: 240,
+    fill: 'both',
+    easing: 'cubic-bezier(.22,.75,.25,1)',
+  })
+  motion.onfinish = () => {
+    collapsing.value = false
+    motion?.cancel()
+  }
+}
 const failed = ref(false)
 watch(
   () => props.profile?.avatar,
@@ -74,20 +121,34 @@ const link = computed(() => sourceURL(props.source) + '#reply' + props.entry.id)
         {{ t('复制 @', 'Copy @') }}
       </button>
       <div v-if="comments" class="comment">
-        <button
+        <InfoTip
           v-if="profile?.text"
-          class="excerpt"
-          :aria-expanded="expanded"
-          @click="expanded = !expanded"
+          :disabled="!truncated || expanded || collapsing"
         >
-          <span>{{ profile.text }}</span><ChevronDown :size="15" />
-        </button>
+          <template #control="{ bindings }">
+            <component
+              :is="truncated ? 'button' : 'div'"
+              class="excerpt"
+              v-bind="bindings"
+              :aria-expanded="truncated ? expanded : undefined"
+              @click="toggleComment"
+            >
+              <span
+                ref="excerpt"
+                :class="{ clamped: !expanded && !collapsing }"
+                >{{ profile.text }}</span
+              >
+              <ChevronDown v-if="truncated" :size="15" />
+            </component>
+          </template>
+          <template #default>{{ profile.text }}</template>
+        </InfoTip>
         <div class="when">
           <time>{{ time(entry.time) }}</time>
           <a :href="link" target="_blank" rel="noopener noreferrer"
             >{{ t('原评论', 'Comment') }}<ExternalLink :size="12"
           /></a>
-          <span v-if="expanded || !profile?.text">ID {{ entry.id }}</span>
+          <span>ID {{ entry.id }}</span>
         </div>
       </div>
     </div>
@@ -203,22 +264,26 @@ const link = computed(() => sourceURL(props.source) + '#reply' + props.entry.id)
   padding: 4px 0;
   align-items: baseline;
 }
-.excerpt:hover,
-.excerpt:active {
+.excerpt:hover:not(:disabled),
+.excerpt:active:not(:disabled) {
   transform: none;
 }
 .excerpt span {
+  display: block;
   white-space: pre-wrap;
   min-width: 0;
+  overflow: hidden;
 }
-.excerpt[aria-expanded='false'] span {
+.excerpt .clamped {
   display: -webkit-box;
   -webkit-line-clamp: 1;
   -webkit-box-orient: vertical;
-  overflow: hidden;
 }
-.winner-card .excerpt[aria-expanded='false'] span {
+.winner-card .excerpt .clamped {
   -webkit-line-clamp: 3;
+}
+.excerpt svg {
+  transition: transform 0.24s ease;
 }
 .excerpt[aria-expanded='true'] svg {
   transform: rotate(180deg);

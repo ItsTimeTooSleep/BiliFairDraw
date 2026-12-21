@@ -1515,9 +1515,54 @@ try {
   assert.equal(await page.locator('.notice-check').count(), 0)
   await page.getByText('获取参与名单', { exact: true }).click()
   await see('观众0')
-  await page.locator('.records .excerpt').first().click()
+  await see('名单已保存在此浏览器')
+  await page.reload()
+  await see('观众0')
   await see('123456789012345678')
   await see('入选 2')
+  const comment = page.locator('.records button.excerpt').first()
+  const bubble = page.getByRole('tooltip')
+  await comment.hover()
+  await bubble.waitFor()
+  assert.equal(await bubble.textContent(), await comment.textContent())
+  await page.keyboard.press('Escape')
+  await bubble.waitFor({ state: 'hidden' })
+  await comment.focus()
+  await bubble.waitFor()
+  const heights = await comment.evaluate(async (button) => {
+    const text = button.querySelector('span')
+    const height = () => text.getBoundingClientRect().height
+    const samples = [height()]
+    for (let i = 0; i < 2; i++) {
+      button.click()
+      await Promise.resolve()
+      const [animation] = text.getAnimations()
+      animation.pause()
+      animation.currentTime = animation.effect.getTiming().duration / 2
+      samples.push(height())
+      animation.finish()
+      await new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      )
+      samples.push(height())
+    }
+    return samples
+  })
+  assert.ok(heights[0] < heights[1] && heights[1] < heights[2])
+  assert.ok(heights[2] > heights[3] && heights[3] > heights[4])
+  assert.equal(heights[0], heights[4])
+  await bubble.waitFor({ state: 'hidden' })
+  await page.locator('.records .excerpt').last().hover()
+  assert.equal(await bubble.count(), 0)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await comment.press('Enter')
+  assert.equal(await comment.getAttribute('aria-expanded'), 'true')
+  assert.equal(
+    await comment.evaluate((el) => el.getAnimations({ subtree: true }).length),
+    0,
+  )
+  await comment.press('Space')
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.getByLabel('名单提交说明').hover()
   await see('截止前可以预览')
   await page.mouse.move(0, 0)
@@ -1538,6 +1583,11 @@ try {
     await snap('host-' + width)
   }
   await snap('host')
+  await page.clock.setFixedTime(new Date((cutoff + 1) * 1000))
+  await page.reload()
+  await see('这是截止前的预览')
+  assert.equal(await page.locator('.participants .confirm').count(), 0)
+  await page.clock.setFixedTime(new Date(clock * 1000))
   // The archived TSA response is bound to a legacy ID. Keep the new draw and
   // also exercise a second, independently owned draw on the very same source.
   const legacyKey = randomBytes(32).toString('hex')
@@ -1559,8 +1609,12 @@ try {
   await page.goto(url + '/manage/' + draw[0].id)
   await see('查看同一原帖的其他抽奖')
   await page.getByText('获取参与名单', { exact: true }).click()
+  await see('名单已保存在此浏览器')
+  await page.locator('.profile-consent input').check()
+  await page.locator('.confirm input[required]').check()
+  await page.reload()
   await see('观众0')
-  await page.locator('.records .excerpt').first().click()
+  assert.equal(await page.locator('.confirm input:checked').count(), 0)
   await see('123456789012345678')
   await see('入选 2')
   await page.locator('.profile-consent input').check()
@@ -1568,6 +1622,23 @@ try {
   await page.getByText('确认名单并开始开奖').click()
   await page.getByRole('button', { name: '保存快照' }).waitFor()
   await see('本地插件（主办方声明）')
+  assert.equal(
+    await page.evaluate(async (id) => {
+      const db = await new Promise((resolve) => {
+        const request = indexedDB.open('BiliFairDraw')
+        request.onsuccess = () => resolve(request.result)
+      })
+      const count = db
+        .transaction('participants')
+        .objectStore('participants')
+        .count(id)
+      db.close()
+      return new Promise((resolve) => {
+        count.onsuccess = () => resolve(count.result)
+      })
+    }, draw[0].id),
+    0,
+  )
   await page.locator('.witness-actions button').click()
   await page.locator('dialog.announcements[open]').waitFor()
   await escapeDialog()
@@ -1680,9 +1751,19 @@ try {
   assert.equal(await page.locator('.notice-check').count(), 0)
   assert.equal(await page.getByRole('button', { name: '保存快照' }).count(), 0)
   assert.equal(await page.locator('.records .person').count(), 50)
+  await page.locator('.records').evaluate((el) => {
+    el.addEventListener('animationstart', (event) => {
+      if (event.target.parentNode === el)
+        el.dataset.turns =
+          (el.dataset.turns || '') +
+          event.target.style.getPropertyValue('--step')
+    })
+  })
   await page.locator('.pages button').last().click()
   await see('51–100')
+  await page.locator('.records[data-turns="1"]').waitFor()
   await page.locator('.pages button').first().click()
+  await page.locator('.records[data-turns="1-1"]').waitFor()
   const downloadProof = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出开奖证明' }).click()
   const exported = await (await downloadProof).path()
@@ -1963,9 +2044,13 @@ try {
   await see('#4')
   await escapeDialog()
   await see('当前名单还差 1 条')
+  await page.reload()
+  await see('导入于')
+  await see('当前名单还差 1 条')
   await see('入选 3')
   await page.goto(drawURL(multi, url))
   await see('此链接对应较早的规则')
+  assert.equal(await page.locator('.records .person').count(), 0)
   assert.equal(await page.locator('.notice-check').count(), 0)
   await page.getByRole('button', { name: '查看全部变更' }).click()
   await see('出差，延后确认')
