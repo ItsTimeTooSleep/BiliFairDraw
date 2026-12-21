@@ -1,7 +1,32 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { avatarURL, profileOf } from '../core/filters.ts'
-import { profilesFor } from '../core/profiles.ts'
+import { previewProfilesFor, profilesFor } from '../core/profiles.ts'
+
+test('membership survives local review only when known and stays out of published profiles', () => {
+  const entries = ['1', '2', '3', '4'].map((id) => ({ id, uid: id, time: 100 }))
+  const rows = [
+    { ...entries[0], name: '星星', level: 5, vip: true, following: true },
+    { ...entries[1], vip: false },
+    { ...entries[2], vip: true, uid: '8' },
+    { ...entries[3], name: '月亮' },
+  ]
+  const preview = previewProfilesFor(entries, rows)
+  assert.deepEqual(preview, [
+    { id: '1', uid: '1', name: '星星', level: 5, vip: true },
+    { id: '2', uid: '2', vip: false },
+    { id: '4', uid: '4', name: '月亮' },
+  ])
+  assert.deepEqual(previewProfilesFor(entries, preview), preview)
+  assert.deepEqual(
+    previewProfilesFor(entries, rows, true),
+    profilesFor(entries, rows, true),
+  )
+  assert.deepEqual(profilesFor(entries, preview), [
+    { id: '1', uid: '1', name: '星星', level: 5 },
+    { id: '4', uid: '4', name: '月亮' },
+  ])
+})
 test('only eligible records and approved public profile fields are projected', () => {
   const row = {
     uid: '8',

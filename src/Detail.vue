@@ -47,7 +47,6 @@ import {
   requirements,
   reactionsOnly,
   maxFreezeBytes,
-  type Profile,
 } from '../core/filters.ts'
 import Art from './Art.vue'
 import DrawStatus from './DrawStatus.vue'
@@ -66,7 +65,12 @@ import {
   removeDraft,
   type ParticipantDraft,
 } from './participantCache'
-import { profilesFor } from '../core/profiles.ts'
+import {
+  hasPublicFields,
+  previewProfilesFor,
+  profilesFor,
+  type PreviewProfile,
+} from '../core/profiles.ts'
 import Result from './Result.vue'
 import ServerCollection from './ServerCollection.vue'
 import AuthorNotice from './AuthorNotice.vue'
@@ -102,7 +106,8 @@ const e = shallowRef<Draw>(),
   failure = ref(''),
   invalid = ref(false),
   current = ref(now())
-const display = shallowRef<Profile[]>([])
+const display = shallowRef<PreviewProfile[]>([])
+const canPublishProfiles = computed(() => display.value.some(hasPublicFields))
 const publishProfiles = ref(false)
 const report = shallowRef<CollectionReport>()
 const authorship = ref<InstanceType<typeof AuthorNotice>>()
@@ -396,7 +401,7 @@ async function file(ev: Event) {
       entries,
       count: rows.length,
       started,
-      profiles: profilesFor(entries, rows, noComments.value),
+      profiles: previewProfilesFor(entries, rows, noComments.value),
     })
   } catch (err) {
     toast(error((err as Error).message === 'metadata' ? err : Error('records')))
@@ -509,7 +514,9 @@ function submit() {
       entries: list,
       method: method.value,
       rulesHash: e.value!.rulesHash,
-      ...(publishProfiles.value ? { profiles: display.value } : {}),
+      ...(publishProfiles.value
+        ? { profiles: profilesFor(list, display.value, noComments.value) }
+        : {}),
     }
     if (
       publishProfiles.value &&
@@ -1154,7 +1161,7 @@ function compute() {
                     )
               }}
             </p>
-            <label v-if="display.length" class="check profile-consent">
+            <label v-if="canPublishProfiles" class="check profile-consent">
               <input
                 type="checkbox"
                 v-model="publishProfiles"

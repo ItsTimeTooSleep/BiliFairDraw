@@ -3,6 +3,7 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { Search, Download, ChevronLeft, ChevronRight } from 'lucide-vue-next'
 import { type Entry, type Event as Draw } from '../core/protocol.ts'
 import { pageSize, type Profile, reactionsOnly } from '../core/filters.ts'
+import type { PreviewProfile } from '../core/profiles.ts'
 import { request, exportFile } from './client'
 import { loadProfiles } from './profiles'
 import { t } from './ui'
@@ -11,7 +12,7 @@ import Participant from './Participant.vue'
 const props = defineProps<{
   event: Draw
   entries: Entry[]
-  preview: Profile[]
+  preview: PreviewProfile[]
 }>()
 const publicId = computed(() => (props.event.snapshot ? props.event.id : ''))
 const local = computed(() => new Map(props.preview.map((row) => [row.id, row])))

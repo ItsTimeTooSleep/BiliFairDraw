@@ -1,6 +1,6 @@
 /// <reference types="chrome" />
 import { capture, captureError, reviewFollowers } from './capture.ts'
-import { profilesFor } from '../core/profiles.ts'
+import { previewProfilesFor } from '../core/profiles.ts'
 import { selectComments } from '../core/filters.ts'
 import { register, verify, type FollowCheck } from '../core/protocol.ts'
 
@@ -82,7 +82,11 @@ chrome.runtime.onConnect.addListener((port) => {
       const entries = selectComments(rows, event.rules)
       const profiles = new Map(
         (request.profiles
-          ? profilesFor(entries, rows, event.rules.filters?.scope === 'none')
+          ? previewProfilesFor(
+              entries,
+              rows,
+              event.rules.filters?.scope === 'none',
+            )
           : []
         ).map((row) => [row.id, row]),
       )

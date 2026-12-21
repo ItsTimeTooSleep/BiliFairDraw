@@ -1518,8 +1518,18 @@ try {
   await page.getByText('获取参与名单', { exact: true }).click()
   await see('观众0')
   await see('名单已保存在此浏览器')
+  const vipBadges = page.locator('.records .level + .vip')
+  assert.deepEqual(await vipBadges.allTextContents(), ['大会员', '大会员'])
   await page.reload()
   await see('观众0')
+  assert.deepEqual(await vipBadges.allTextContents(), ['大会员', '大会员'])
+  await page.locator('.language').click()
+  await page.getByTitle('Toggle dark mode').click()
+  assert.deepEqual(await vipBadges.allTextContents(), ['VIP', 'VIP'])
+  await fit()
+  await snap('host-vip-dark')
+  await page.getByTitle('Toggle dark mode').click()
+  await page.locator('.language').click()
   await see('123456789012345678')
   await see('入选 2')
   const comment = page.locator('.records button.excerpt').first()
@@ -1617,11 +1627,18 @@ try {
   await page.reload()
   await see('观众0')
   assert.equal(await page.locator('.confirm input:checked').count(), 0)
+  assert.equal(await vipBadges.count(), 2)
   await see('123456789012345678')
   await see('入选 2')
   await page.locator('.profile-consent input').check()
   await page.locator('.confirm input[required]').check()
+  const freezeRequest = page.waitForRequest(
+    url + '/api/events/' + draw[0].id + '/freeze',
+  )
   await page.getByText('确认名单并开始开奖').click()
+  const { profiles: publishedProfiles } = (await freezeRequest).postDataJSON()
+  assert.equal(publishedProfiles.length, 2)
+  assert.ok(publishedProfiles.every((profile) => !('vip' in profile)))
   await page.getByRole('button', { name: '保存快照' }).waitFor()
   await see('本地插件（主办方声明）')
   assert.equal(
@@ -1658,6 +1675,7 @@ try {
   const searchProfile = page.getByRole('textbox', { name: /搜索 UID/ })
   await searchProfile.fill('观众20')
   await see('观众20')
+  assert.equal(await page.locator('.records .vip').count(), 0)
   assert.equal(await page.locator('.records .person').count(), 1)
   assert.equal(
     await page.locator('.records img').first().getAttribute('loading'),
@@ -2011,13 +2029,40 @@ try {
   await see('CSV 表头')
   await snap('import-mobile')
   await page.locator('.collect input[type=file]').setInputFiles({
+    name: 'members.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify(
+        [true, false, undefined].map((vip, i) => ({
+          uid: String(i + 11),
+          id: String(i + 1),
+          time: 1700000000,
+          level: 4,
+          vip,
+        })),
+      ),
+    ),
+  })
+  await see('名单已保存在此浏览器')
+  await page.reload()
+  await see('入选 3')
+  assert.equal(await vipBadges.count(), 1)
+  assert.equal(
+    await page.locator('.records .person').first().locator('.vip').count(),
+    1,
+  )
+  await fit()
+  await manual.click()
+  await page.locator('.collect input[type=file]').setInputFiles({
     name: 'preview.csv',
     mimeType: 'text/csv',
     buffer: Buffer.from(
       'uid,id,time\n11,1,1700000000\n12,2,1700000000\n13,3,1700000000',
     ),
   })
+  await page.locator('.records .level').first().waitFor({ state: 'hidden' })
   await see('入选 3')
+  assert.equal(await vipBadges.count(), 0)
   await page.locator('.collect [type=checkbox]').check()
   const changeForm = page.locator('.amend')
   await openActions()

@@ -1,15 +1,21 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Copy, ExternalLink, ChevronDown, UserRound } from 'lucide-vue-next'
+import {
+  Copy,
+  Crown,
+  ExternalLink,
+  ChevronDown,
+  UserRound,
+} from 'lucide-vue-next'
 import type { Entry } from '../core/protocol.ts'
-import type { Profile } from '../core/filters.ts'
+import type { PreviewProfile } from '../core/profiles.ts'
 import { sourceURL } from './drawLinks'
 import { copy, t, time } from './ui'
 import InfoTip from './InfoTip.vue'
 
 const props = defineProps<{
   entry: Entry
-  profile?: Profile
+  profile?: PreviewProfile
   source: string
   comments: boolean
   award?: string
@@ -93,7 +99,10 @@ const link = computed(() => sourceURL(props.source) + '#reply' + props.entry.id)
         <UserRound v-else :size="20" />
       </a>
       <div class="identity">
-        <div class="who" v-if="profile?.name || profile?.level !== undefined">
+        <div
+          class="who"
+          v-if="profile?.name || profile?.level !== undefined || profile?.vip"
+        >
           <a
             v-if="profile?.name"
             :href="space"
@@ -101,9 +110,17 @@ const link = computed(() => sourceURL(props.source) + '#reply' + props.entry.id)
             rel="noopener noreferrer"
             >{{ profile.name }}</a
           >
-          <span v-if="profile?.level !== undefined" class="level"
-            >LV{{ profile.level }}</span
+          <span
+            v-if="profile?.level !== undefined || profile?.vip"
+            class="badges"
           >
+            <span v-if="profile.level !== undefined" class="level"
+              >LV{{ profile.level }}</span
+            >
+            <span v-if="profile.vip" class="vip">
+              <Crown :size="12" aria-hidden="true" />{{ t('大会员', 'VIP') }}
+            </span>
+          </span>
         </div>
         <button
           class="uid"
@@ -226,7 +243,15 @@ const link = computed(() => sourceURL(props.source) + '#reply' + props.entry.id)
   text-align: left;
   justify-content: flex-start;
 }
-.level {
+.badges,
+.vip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.level,
+.vip {
   font-size: 10px;
   line-height: 1.45;
   padding: 0 4px;
@@ -234,6 +259,12 @@ const link = computed(() => sourceURL(props.source) + '#reply' + props.entry.id)
   color: var(--a);
   background: var(--wash);
   letter-spacing: 0.02em;
+}
+.vip {
+  gap: 3px;
+  color: light-dark(#a82455, #ffbed6);
+  background: light-dark(#ffe5ef, #592c40);
+  font-size: 11px;
 }
 .uid {
   font-size: 13px;

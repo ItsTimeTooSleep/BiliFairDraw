@@ -5,15 +5,15 @@ import {
   type Entry,
   type Event as Draw,
 } from '../core/protocol.ts'
-import { reactionsOnly, type Profile } from '../core/filters.ts'
-import { profilesFor } from '../core/profiles.ts'
+import { reactionsOnly } from '../core/filters.ts'
+import { previewProfilesFor, type PreviewProfile } from '../core/profiles.ts'
 
 export interface ParticipantDraft {
   method: 'extension' | 'import'
   started: number
   count: number
   entries: Entry[]
-  profiles: Profile[]
+  profiles: PreviewProfile[]
 }
 
 // Large lists with comment text can exceed the web storage quota.
@@ -85,6 +85,10 @@ export async function readDraft(
     started: saved.started,
     count: saved.count,
     entries,
-    profiles: profilesFor(entries, saved.profiles, reactionsOnly(filters)),
+    profiles: previewProfilesFor(
+      entries,
+      saved.profiles,
+      reactionsOnly(filters),
+    ),
   }
 }

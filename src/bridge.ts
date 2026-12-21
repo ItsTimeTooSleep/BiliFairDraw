@@ -1,8 +1,11 @@
 import { ref } from 'vue'
 import { extension, offline } from './client'
 import { capture, reviewFollowers, type SaveFollow } from './capture'
-import { profilesFor } from '../core/profiles.ts'
-import { selectComments, type Profile } from '../core/filters.ts'
+import {
+  previewProfilesFor,
+  type PreviewProfile as Preview,
+} from '../core/profiles.ts'
+import { selectComments } from '../core/filters.ts'
 import { type Entry, type Event as Draw, normalize } from '../core/protocol.ts'
 
 export const connected = ref(extension)
@@ -50,7 +53,11 @@ export async function collect(
       count: rows.length,
       entries,
       profiles: profilesRequested
-        ? profilesFor(entries, rows, draw.rules.filters?.scope === 'none')
+        ? previewProfilesFor(
+            entries,
+            rows,
+            draw.rules.filters?.scope === 'none',
+          )
         : [],
     }
   }
@@ -59,10 +66,10 @@ export async function collect(
     throw Error('updateExtension')
   if (draw.rules.filters?.followMode && !supportsReview)
     throw Error('updateExtension')
-  return new Promise<{ count: number; entries: Entry[]; profiles: Profile[] }>(
+  return new Promise<{ count: number; entries: Entry[]; profiles: Preview[] }>(
     (resolve, reject) => {
       const id = crypto.randomUUID(),
-        profiles: Profile[] = [],
+        profiles: Preview[] = [],
         entries: Entry[] = []
       let timer = 0
       function timeout() {
@@ -143,7 +150,7 @@ export async function collect(
             resolve({
               entries: clean,
               count: msg.count,
-              profiles: profilesFor(
+              profiles: previewProfilesFor(
                 clean,
                 profiles,
                 draw.rules.filters?.scope === 'none',
