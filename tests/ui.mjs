@@ -393,6 +393,23 @@ try {
         } else await page.goto(drawURL(event, plainURL))
         await page.locator('.participants h2 + .origin-note').waitFor()
         assert.equal(await page.locator('.origin-note').count(), 1)
+        if (event === active) {
+          const origin = page.locator('.origin-note')
+          const explanation = mobile
+            ? /The host collects or imports/
+            : /由主办方在本机采集或导入/
+          assert.doesNotMatch(await origin.innerText(), explanation)
+          const info = origin.getByRole('button', {
+            name: mobile ? 'About the list source' : '名单来源说明',
+          })
+          if (mobile) await info.click()
+          else await info.focus()
+          const tip = page.getByRole('tooltip').filter({ hasText: explanation })
+          await tip.waitFor()
+          await fit()
+          await page.keyboard.press('Escape')
+          await tip.waitFor({ state: 'hidden' })
+        }
         const badge = page.locator('.headline .tag')
         if (event === closing) {
           assert.equal(await badge.innerText(), mobile ? 'Closing' : '正在截止')

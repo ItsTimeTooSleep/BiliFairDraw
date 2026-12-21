@@ -1154,18 +1154,22 @@ function compute() {
                           'File import (host reported)',
                         )
                       : t('主办方提交', 'Host submission')
-              }}</b
-            >
-            <span>{{
-              e.rules.collection
-                ? t(
-                    'BiliFairDraw 服务器按公开规则筛选并锁定名单，主办方不能增删记录。',
-                    'BiliFairDraw applies the published rules and locks the list on the server. The host cannot edit entries.',
-                  )
-                : t(
-                    '由主办方在本机采集或导入，服务器未独立核实原始记录。',
-                    'The host collects or imports records locally. The server does not independently verify the source.',
-                  )
+              }}
+              <InfoTip
+                v-if="!e.rules.collection"
+                :label="t('名单来源说明', 'About the list source')"
+              >{{
+                t(
+                  '由主办方在本机采集或导入，服务器未独立核实原始记录。',
+                  'The host collects or imports records locally. The server does not independently verify the source.',
+                )
+              }}</InfoTip>
+            </b>
+            <span v-if="e.rules.collection">{{
+              t(
+                'BiliFairDraw 服务器按公开规则筛选并锁定名单，主办方不能增删记录。',
+                'BiliFairDraw applies the published rules and locks the list on the server. The host cannot edit entries.',
+              )
             }}</span>
             <small v-if="e.rules.collection && report?.collected && e.snapshot">
               {{
