@@ -4,8 +4,9 @@ import { Server, QrCode, LogOut, Clock3 } from 'lucide-vue-next'
 import QrcodeVue from 'qrcode.vue'
 import type { BiliSession, CollectionReport } from '../core/collection'
 import { confirmAfter, type Event as Draw } from '../core/protocol'
-import { followBefore } from '../core/filters'
+import { followBefore, reactionsOnly } from '../core/filters'
 import { request } from './client'
+import { profileNotice } from './profiles'
 import { t, time, error } from './ui'
 
 const props = defineProps<{
@@ -35,7 +36,6 @@ const session = ref<BiliSession>({ state: 'off' })
 const logged = computed(() => session.value.state === 'connected')
 const qr = ref('')
 const submitting = ref(false)
-const publish = ref(false)
 const problem = ref('')
 const started = ref(false)
 let generation = 0
@@ -96,7 +96,7 @@ async function start() {
       {
         rulesHash: props.draw.rulesHash,
         authenticated: logged.value,
-        publish: publish.value,
+        publish: true,
       },
       props.owner,
     )
@@ -282,14 +282,9 @@ const issue = computed(() => {
           )
         }}
       </p>
-      <label v-if="!reviewing" class="check"
-        ><input type="checkbox" v-model="publish" />{{
-          t(
-            '额外公开入选者的昵称、头像及可用的等级和评论，保留 30 天',
-            'Also publish names, avatars and available levels and comments for 30 days',
-          )
-        }}</label
-      >
+      <p v-if="!reviewing" class="muted">
+        {{ profileNotice(reactionsOnly(draw.rules.filters)) }}
+      </p>
       <button
         class="primary"
         :disabled="

@@ -50,6 +50,7 @@ import PrizeSummary from './PrizeSummary.vue'
 import SlotInput from './SlotInput.vue'
 import { prizeTitle } from './prizes'
 import { request } from './client'
+import { profileNotice } from './profiles'
 import { connected } from './bridge'
 import { t, local, time, busy, run } from './ui'
 const router = useRouter()
@@ -539,6 +540,9 @@ async function submit() {
             >{{ t('创建邀请码（按需填写）', 'Invitation if required')
             }}<input type="password" v-model="invite" autocomplete="off"
           /></label>
+          <p class="muted">
+            {{ profileNotice(reactionsOnly(review.filters)) }}
+          </p>
           <label class="check"
             ><input type="checkbox" v-model="agree" required /><span
               >{{

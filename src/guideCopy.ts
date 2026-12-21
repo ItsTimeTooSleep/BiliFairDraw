@@ -82,8 +82,8 @@ export const chapters = computed(() => [
         'Make sure there are enough entries for winners and reserves. Resolve missing or duplicate records now. Locking is permanent.',
       ),
       t(
-        '可选公开入选者昵称、头像、等级和评论 30 天。勾选确认项后点「确认名单并开始开奖」，准备置顶公示。',
-        'Optionally publish names, avatars, levels and comments for 30 days. Confirm the list, then prepare to pin the notice.',
+        '确认名单后，自动公开入选者的昵称、头像、等级和评论原文 30 天。纯互动名单只展示昵称和头像。这些资料不写入开奖证明。',
+        'Available names, avatars, levels and original comments are public for 30 days from confirmation. Reaction-only lists show just names and avatars. These details stay out of the proof.',
       ),
       t(
         '如果时间戳申请失败，先检查活动状态。名单仍未冻结时，再尝试确认。',

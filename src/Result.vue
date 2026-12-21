@@ -33,7 +33,6 @@ const props = defineProps<{
   event: Event
   pinned?: boolean
   detail?: boolean
-  localNames?: ReadonlyMap<string, string>
 }>()
 const q = ref('')
 const review = computed(() => props.event.result?.review)
@@ -79,16 +78,6 @@ watch(
     })
     profiles.value = new Map()
     missingProfiles.value = false
-    if (props.localNames) {
-      const data = new Map<string, Profile>()
-      for (const { id, uid } of rows) {
-        const name = props.localNames.get(id)
-        if (name) data.set(id, { id, uid, name })
-      }
-      profiles.value = data
-      loadingProfiles.value = false
-      return
-    }
     loadingProfiles.value = !!(props.detail && rows.length)
     if (!loadingProfiles.value) return
     try {

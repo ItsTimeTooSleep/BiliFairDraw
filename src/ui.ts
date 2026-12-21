@@ -32,8 +32,8 @@ export function toast(s: string) {
 export function error(e: any) {
   const msg: Record<string, string> = {
     profileSize: t(
-      '名单文件过大，请关闭展示资料后重新提交。',
-      'The list is too large. Turn off public profiles and try again.',
+      '名单和展示资料超过大小限制，名单尚未锁定。请联系站点管理员。',
+      'The list and participant details exceed the size limit. The list remains unlocked. Contact the site administrator.',
     ),
     source: t(
       '请输入完整的 B 站动态链接、视频链接或 BV 号。',

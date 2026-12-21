@@ -1622,7 +1622,8 @@ try {
   await see('查看同一原帖的其他抽奖')
   await page.getByText('获取参与名单', { exact: true }).click()
   await see('名单已保存在此浏览器')
-  await page.locator('.profile-consent input').check()
+  await see('自动公开入选用户的昵称、头像、等级和评论原文，保留 30 天')
+  assert.equal(await page.locator('.confirm input[type=checkbox]').count(), 1)
   await page.locator('.confirm input[required]').check()
   await page.reload()
   await see('观众0')
@@ -1630,14 +1631,26 @@ try {
   assert.equal(await vipBadges.count(), 2)
   await see('123456789012345678')
   await see('入选 2')
-  await page.locator('.profile-consent input').check()
-  await page.locator('.confirm input[required]').check()
+  await see('这些资料不写入开奖证明')
+  await page.locator('.language').click()
+  await see('public for 30 days from list confirmation')
+  await fit()
+  await page.locator('.language').click()
+  await page.locator('.confirm input[required]').press('Space')
   const freezeRequest = page.waitForRequest(
     url + '/api/events/' + draw[0].id + '/freeze',
   )
   await page.getByText('确认名单并开始开奖').click()
   const { profiles: publishedProfiles } = (await freezeRequest).postDataJSON()
   assert.equal(publishedProfiles.length, 2)
+  assert.deepEqual(
+    publishedProfiles.map(({ name, level }) => [name, level]),
+    [
+      ['观众0', 5],
+      ['观众20', 5],
+    ],
+  )
+  assert.ok(publishedProfiles.every((p) => p.avatar && p.text.includes('抽奖')))
   assert.ok(publishedProfiles.every((profile) => !('vip' in profile)))
   await page.getByRole('button', { name: '保存快照' }).waitFor()
   await see('本地插件（主办方声明）')
@@ -2036,12 +2049,17 @@ try {
     ),
   })
   await page.locator('.records .level').first().waitFor({ state: 'hidden' })
+  await page.locator('dialog.importer').waitFor({ state: 'hidden' })
+  await see('名单已保存在此浏览器')
   await see('入选 3')
+  assert.equal(await page.locator('.confirm').getByText(/自动公开/).count(), 0)
   assert.equal(await vipBadges.count(), 0)
   await page.locator('.collect [type=checkbox]').check()
   const changeForm = page.locator('.amend')
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
   await openActions()
   await page.getByRole('button', { name: '推迟名单确认' }).click()
+  await page.locator('dialog.amend[open]').waitFor()
   await changeForm.getByRole('button', { name: /选择最早确认/ }).click()
   await changeForm.locator('.calendar').waitFor()
   await page.keyboard.press('Escape')
@@ -2308,9 +2326,15 @@ try {
   await fit()
   await page.getByText('下一步').click()
   await see('服务器直接采集')
+  await see('这些资料不写入开奖证明')
   await page.locator('form [type=checkbox]').check()
   await page.getByText('锁定规则并创建抽奖').click()
   await see('名单来源 · 服务器直接采集')
+  await see('自动公开入选用户的昵称、头像、等级和评论原文，保留 30 天')
+  assert.equal(
+    await page.locator('.server-task input[type=checkbox]').count(),
+    0,
+  )
   assert.equal(
     await page
       .locator('.collect input[type=file], .collect [data-bfd-source]')
@@ -2392,6 +2416,7 @@ try {
     await see('访客采集')
     await see('原始记录 7')
     await see('入选 5')
+    await see('User10')
     assert.equal(await page.locator('.server-task').count(), 0)
     await fit()
     await snap('server-public')

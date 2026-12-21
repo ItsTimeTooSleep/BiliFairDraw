@@ -71,6 +71,7 @@ import {
   profilesFor,
   type PreviewProfile,
 } from '../core/profiles.ts'
+import { profileNotice } from './profiles'
 import Result from './Result.vue'
 import ServerCollection from './ServerCollection.vue'
 import AuthorNotice from './AuthorNotice.vue'
@@ -107,8 +108,7 @@ const e = shallowRef<Draw>(),
   invalid = ref(false),
   current = ref(now())
 const display = shallowRef<PreviewProfile[]>([])
-const canPublishProfiles = computed(() => display.value.some(hasPublicFields))
-const publishProfiles = ref(false)
+const hasProfiles = computed(() => display.value.some(hasPublicFields))
 const report = shallowRef<CollectionReport>()
 const authorship = ref<InstanceType<typeof AuthorNotice>>()
 const status = shallowRef<{
@@ -121,8 +121,6 @@ const status = shallowRef<{
 const method = ref<ParticipantDraft['method']>('extension')
 const cacheState = ref<'' | 'saved' | 'failed'>('')
 let generation = 0
-// Only the current management view may reuse unpublished names for copying.
-const localNames = shallowRef<ReadonlyMap<string, string>>()
 const controller = shallowRef<AbortController>(),
   progress = ref(0)
 const key = localStorage.getItem('owner.' + id)
@@ -350,7 +348,6 @@ function clear() {
   void removeDraft(id).catch(() => {})
   staged.value = 0
   display.value = []
-  publishProfiles.value = false
   draft.value = []
   rawCount.value = 0
   consent.value = false
@@ -364,7 +361,7 @@ async function restore(event: Draw) {
 function stage(data: ParticipantDraft, restored = false) {
   if (!owner.value || !e.value || e.value.snapshot) return
   const version = ++generation
-  consent.value = publishProfiles.value = false
+  consent.value = false
   method.value = data.method
   display.value = data.profiles
   staged.value = data.started
@@ -514,14 +511,9 @@ function submit() {
       entries: list,
       method: method.value,
       rulesHash: e.value!.rulesHash,
-      ...(publishProfiles.value
-        ? { profiles: profilesFor(list, display.value, noComments.value) }
-        : {}),
+      profiles: profilesFor(list, display.value, noComments.value),
     }
-    if (
-      publishProfiles.value &&
-      new Blob([JSON.stringify(body)]).size > maxFreezeBytes
-    )
+    if (new Blob([JSON.stringify(body)]).size > maxFreezeBytes)
       throw Error('profileSize')
     const result = await request<Draw>(
       'events/' + id + '/freeze',
@@ -541,11 +533,6 @@ function submit() {
       'mismatch',
     )
     localStorage.setItem('pin.' + id, hash(result))
-    if (!publishProfiles.value) {
-      const names = new Map<string, string>()
-      for (const row of display.value) if (row.name) names.set(row.id, row.name)
-      localNames.value = names
-    }
     e.value = result
     report.value = { method: method.value, state: 'frozen' }
     current.value = now()
@@ -800,11 +787,7 @@ function compute() {
               }}
             </button>
           </div>
-          <Result
-            detail
-            :event="e"
-            :local-names="owner ? localNames : undefined"
-          />
+          <Result detail :event="e" />
         </section>
         <section class="panel body countdown" v-if="e.snapshot && !e.result">
           <div class="line spread">
@@ -1016,10 +999,15 @@ function compute() {
                     )
               }}</small>
               <small>{{
-                t(
-                  'JSON 可选填 name、avatar、level 和 text，确认时可选择是否公开。',
-                  'JSON may include name, avatar, level and text. Choose whether to publish them at confirmation.',
-                )
+                noComments
+                  ? t(
+                      'JSON 中入选用户的 name 和 avatar 将在确认名单后自动公开 30 天。',
+                      'Eligible users’ name and avatar fields in JSON are public for 30 days from confirmation.',
+                    )
+                  : t(
+                      'JSON 中入选用户的 name、avatar、level 和 text 将在确认名单后自动公开 30 天。',
+                      'Eligible users’ name, avatar, level and text fields in JSON are public for 30 days from confirmation.',
+                    )
               }}</small>
               <small v-if="noComments">{{
                 t(
@@ -1161,32 +1149,9 @@ function compute() {
                     )
               }}
             </p>
-            <label v-if="canPublishProfiles" class="check profile-consent">
-              <input
-                type="checkbox"
-                v-model="publishProfiles"
-                :disabled="busy"
-                @change="consent = false"
-              />
-              <span
-                >{{
-                  noComments
-                    ? t(
-                        '公开入选用户的昵称和头像，保留 30 天。',
-                        'Show participants’ names and avatars for 30 days.',
-                      )
-                    : t(
-                        '公开入选用户的昵称、头像、等级和评论原文，保留 30 天。',
-                        'Show names, avatars, levels and original comments for 30 days.',
-                      )
-                }}<small>{{
-                  t(
-                    '从名单确认时起计算。这些资料不写入开奖证明。',
-                    'Starting at confirmation. These details are excluded from the proof.',
-                  )
-                }}</small></span
-              >
-            </label>
+            <p v-if="hasProfiles" class="muted">
+              {{ profileNotice(noComments) }}
+            </p>
             <label class="check"
               ><input
                 type="checkbox"
@@ -1617,12 +1582,6 @@ time {
 }
 .evidence code:last-child {
   padding-bottom: 14px;
-}
-.profile-consent small {
-  display: block;
-}
-.profile-consent {
-  margin-bottom: 12px;
 }
 @media (min-width: 861px) {
   .layout {
