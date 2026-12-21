@@ -17,7 +17,8 @@ import {
   type Event as Draw,
 } from '../core/protocol.ts'
 import { example } from '../core/example.ts'
-import { t, error, busy } from './ui'
+import { t, time, error, busy } from './ui'
+import { reasonLabel } from './cancellation'
 import Result from './Result.vue'
 import ChangeHistory from './ChangeHistory.vue'
 import { timingLabel } from './drawTiming'
@@ -67,6 +68,11 @@ async function run() {
   try {
     if (!input.result) {
       const original = await validate(input)
+      if (original.cancellation) {
+        check(!prior.value, 'changed')
+        snapshot.value = original
+        return
+      }
       check(original.snapshot)
       if (prior.value) {
         check(!prior.value.result, 'changed')
@@ -188,9 +194,26 @@ async function choose(e: Event, early = false) {
         quicknet #{{ snapshot.round }} · {{ timingLabel(snapshot.rules) }}
       </p>
       <template v-if="snapshot">
+        <div v-if="snapshot.cancellation" class="warning">
+          <b>{{ snapshot.rules.title }} · {{ t('已取消', 'Cancelled') }}</b>
+          <p>
+            {{ time(snapshot.cancellation.at) }} ·
+            {{ reasonLabel(snapshot.cancellation.reason) }}
+          </p>
+          <p>{{ snapshot.cancellation.detail }}</p>
+          <p>
+            {{
+              t(
+                '已核对规则和记录格式。取消原因和时间由主办方和服务提供，请与公开日志核对。',
+                'Rules and record format checked. Compare the reported reason and time with the public log.',
+              )
+            }}
+          </p>
+          <code>{{ hash(snapshot) }}</code>
+        </div>
         <PrizeSummary :rules="snapshot.rules" />
         <ChangeHistory :event="snapshot" />
-        <NoticeCheck :event="snapshot" />
+        <NoticeCheck v-if="!snapshot.cancellation" :event="snapshot" />
       </template>
       <template v-if="event"
         ><p v-if="demo" class="tag">

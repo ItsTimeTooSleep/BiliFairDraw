@@ -57,6 +57,8 @@ import PrizeSummary from './PrizeSummary.vue'
 import { prizeSummary } from './prizes'
 import ChangeHistory from './ChangeHistory.vue'
 import AmendDraw from './AmendDraw.vue'
+import DrawAction from './DrawAction.vue'
+import { reasonLabel } from './cancellation'
 import ExtensionHelp from './ExtensionHelp.vue'
 import Participants from './Participants.vue'
 import {
@@ -75,7 +77,12 @@ import { profileNotice } from './profiles'
 import Result from './Result.vue'
 import ServerCollection from './ServerCollection.vue'
 import AuthorNotice from './AuthorNotice.vue'
-import type { CollectionReport, Publication } from '../core/collection'
+import {
+  drawVersion,
+  type CollectionReport,
+  type Publication,
+  type Incident,
+} from '../core/collection'
 import Compare from './Compare.vue'
 import { modeLabel, timingLabel, waitLabel } from './drawTiming'
 import Publications from './Publications.vue'
@@ -110,12 +117,14 @@ const e = shallowRef<Draw>(),
 const display = shallowRef<PreviewProfile[]>([])
 const hasProfiles = computed(() => display.value.some(hasPublicFields))
 const report = shallowRef<CollectionReport>()
+const incident = shallowRef<Incident>()
 const authorship = ref<InstanceType<typeof AuthorNotice>>()
 const status = shallowRef<{
   version: string
   related: boolean
   expired: boolean
   publication?: Publication
+  incident?: Incident
   report?: CollectionReport
 }>()
 const method = ref<ParticipantDraft['method']>('extension')
@@ -124,7 +133,9 @@ let generation = 0
 const controller = shallowRef<AbortController>(),
   progress = ref(0)
 const key = localStorage.getItem('owner.' + id)
-const owner = computed(() => (manage && !status.value?.expired ? key : null))
+const owner = computed(() =>
+  manage && !status.value?.expired && !e.value?.cancellation ? key : null,
+)
 const reviewing = ref(false)
 const reviewError = ref('')
 const pendingReview = computed(() => !!e.value?.result?.review?.next)
@@ -241,8 +252,21 @@ function acceptRules(event: Draw) {
   // require the host to review the new allocation before submitting it.
   if (e.value && e.value.rulesHash !== event.rulesHash) consent.value = false
   localStorage.setItem('rules.' + id, event.rulesHash)
+  if (event.cancellation) {
+    localStorage.setItem('pin.' + id, hash(event))
+    controller.value?.abort()
+    if (key && !event.rules.collection) clear()
+  }
   e.value = event
   failure.value = ''
+}
+function cancelled(event: Draw) {
+  acceptRules(event)
+  window.scrollTo({ top: 0 })
+}
+function published(notice: Incident) {
+  incident.value = notice
+  window.scrollTo({ top: 0 })
 }
 async function load() {
   if (reviewing.value) return
@@ -290,6 +314,7 @@ async function refreshReport() {
   ).catch(() => undefined)
   if (current !== e.value || !info) return
   status.value = info
+  if (info.incident) incident.value = info.incident
   if (
     info.expired &&
     manage &&
@@ -310,6 +335,7 @@ const watch = setInterval(() => {
       (e.value?.rules.collection && (open.value || pendingReview.value))
         ? 3
         : 20) &&
+    !e.value?.cancellation &&
     (!e.value?.result || pendingReview.value) &&
     !reviewing.value &&
     !busy.value &&
@@ -320,17 +346,7 @@ const watch = setInterval(() => {
     else if (!document.hidden && !status.value?.expired)
       void refreshReport().then(() => {
         const draw = e.value
-        if (
-          draw &&
-          status.value &&
-          status.value.version !==
-            [
-              draw.rulesHash,
-              draw.round,
-              !!draw.result,
-              draw.result?.review?.checks.length ?? 0,
-            ].join('.')
-        )
+        if (draw && status.value && status.value.version !== drawVersion(draw))
           void load()
       })
   }
@@ -579,7 +595,7 @@ function compute() {
           :publication="status?.publication"
         />
         <button
-          v-if="!key"
+          v-if="!key || e.cancellation"
           class="icon"
           :title="t('刷新', 'Refresh')"
           @click="load"
@@ -596,7 +612,7 @@ function compute() {
           <Ellipsis />
         </button>
         <div
-          v-if="key"
+          v-if="key && !e.cancellation"
           id="draw-actions"
           ref="actions"
           popover="auto"
@@ -663,6 +679,7 @@ function compute() {
         :drawn="!!e.result"
         :frozen="!!e.snapshot"
         :expired="status?.expired"
+        :cancelled="!!e.cancellation"
         :closing="closing"
       />
       <InfoTip
@@ -737,7 +754,33 @@ function compute() {
       </button>
     </div>
 
-    <div v-if="status?.expired && !e.snapshot" class="warning">
+    <div v-if="e.cancellation" class="panel body statement" role="status">
+      <h2>{{ t('主办方已取消本次抽奖', 'The host cancelled this draw') }}</h2>
+      <p>{{ reasonLabel(e.cancellation.reason) }}</p>
+      <p v-if="e.cancellation.detail">{{ e.cancellation.detail }}</p>
+      <small
+        >{{ t('取消时间', 'Cancelled on') }} ·
+        {{ time(e.cancellation.at) }}</small
+      >
+    </div>
+    <div
+      v-else-if="e.snapshot && incident"
+      class="panel body statement"
+      role="status"
+    >
+      <h2>{{ t('主办方异常情况说明', 'Incident notice from the host') }}</h2>
+      <p>{{ incident.detail }}</p>
+      <small
+        >{{ time(incident.at) }} ·
+        {{
+          t(
+            '此说明不影响开奖流程和结果。',
+            'This notice does not change the draw or results.',
+          )
+        }}</small
+      >
+    </div>
+    <div v-else-if="status?.expired && !e.snapshot" class="warning">
       {{
         t(
           '活动已过期，未锁定名单。',
@@ -862,7 +905,12 @@ function compute() {
         <section v-if="!owner" class="panel body audience">
           <RuleSummary :rules="e.rules" />
           <a
-            v-if="current <= e.rules.cutoff && !upcoming && !closing"
+            v-if="
+              !e.cancellation &&
+              current <= e.rules.cutoff &&
+              !upcoming &&
+              !closing
+            "
             class="primary"
             :href="source"
             target="_blank"
@@ -870,7 +918,13 @@ function compute() {
             >{{ t('去 B 站参与', 'Enter on Bilibili') }}<ExternalLink
           /></a>
           <p
-            v-if="!status?.expired && !e.snapshot && open && !delayed"
+            v-if="
+              !e.cancellation &&
+              !status?.expired &&
+              !e.snapshot &&
+              open &&
+              !delayed
+            "
             class="muted"
           >
             {{
@@ -892,6 +946,7 @@ function compute() {
           </p>
         </section>
         <section
+          v-if="!e.cancellation"
           class="panel body participants"
           :class="{ collect: owner && !e.snapshot }"
         >
@@ -1191,7 +1246,21 @@ function compute() {
             )
           }}</InfoTip>
         </h2>
-        <ol>
+        <ol v-if="e.cancellation">
+          <li>
+            {{ t('活动创建', 'Draw created')
+            }}<time>{{ time(e.registered) }}</time>
+          </li>
+          <li>
+            {{ t('原定参与截止', 'Original entry deadline')
+            }}<time>{{ time(e.rules.cutoff) }}</time>
+          </li>
+          <li>
+            {{ t('抽奖取消', 'Draw cancelled')
+            }}<time>{{ time(e.cancellation.at) }}</time>
+          </li>
+        </ol>
+        <ol v-else>
           <li
             v-for="([label, date], i) in [
               [t('参与截止', 'Entries close'), e.rules.cutoff],
@@ -1269,16 +1338,32 @@ function compute() {
         <button
           class="secondary"
           v-if="!e.result"
-          @click="exportFile('BFD-' + id + '-snapshot', structure(e))"
+          @click="
+            exportFile(
+              'BFD-' + id + (e.cancellation ? '-cancelled' : '-snapshot'),
+              structure(e),
+            )
+          "
         >
           <Download />{{
-            e.snapshot
-              ? t('保存快照', 'Save snapshot')
-              : t('保存规则', 'Save rules')
+            e.cancellation
+              ? t('保存取消记录', 'Save cancellation record')
+              : e.snapshot
+                ? t('保存快照', 'Save snapshot')
+                : t('保存规则', 'Save rules')
           }}
         </button>
       </aside>
     </div>
+    <DrawAction
+      v-if="owner && (!e.snapshot || !incident)"
+      :key="e.rulesHash + '.' + e.round"
+      :event="e"
+      :owner="owner"
+      @cancelled="cancelled"
+      @published="published"
+      @refresh="load"
+    />
   </div>
   <div class="panel empty" v-else-if="!failure">
     {{ t('读取活动中…', 'Loading…') }}
@@ -1286,6 +1371,15 @@ function compute() {
 </template>
 
 <style scoped>
+.statement {
+  margin-bottom: 20px;
+  overflow-wrap: anywhere;
+}
+.statement p,
+.statement small {
+  display: block;
+  margin-top: 8px;
+}
 .await-rank {
   margin-top: 20px;
   padding-top: 18px;

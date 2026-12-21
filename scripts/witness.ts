@@ -54,6 +54,7 @@ for (const id of new Set(rows.map((r) => r.id))) {
   if (e.result) await verify(e)
   const states: (Event | ReturnType<typeof checkEvidence>)[] = [
     ...ruleHistory(e),
+    ...(base.cancellation ? [base] : []),
     ...(base.snapshot ? [base] : []),
   ]
   const review = e.result?.review
@@ -72,6 +73,7 @@ for (const id of new Set(rows.map((r) => r.id))) {
   if (e.result && !review?.next) states.push(e)
   const history = rows.filter((r) => r.id === id)
   const kinds = ['registered', ...(e.rules.changes ?? []).map(() => 'amended')]
+  if (base.cancellation) kinds.push('cancelled')
   if (base.snapshot) kinds.push('frozen')
   if (review) {
     kinds.push('ranked')

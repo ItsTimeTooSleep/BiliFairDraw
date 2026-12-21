@@ -24,6 +24,13 @@
 - 初次创建不能带 changes。仅未冻结活动允许主办方按序追加公开记录，每次修改以当前规则哈希为前提，最多 32 次。记录仅允许 {at,reason,after} 或 {at,reason,bonus}。at 由服务记录，不能早于登记或前次变更。reason 去除首尾空白后为 1 至 160 个 UTF-16 码元。after 是最早确认秒，须晚于 at、cutoff 和已公布的 after。bonus 为新增一档 {name,count}，总中奖数同步增长。原截止时间、参与规则、原奖项与候补数均保持不变。提交时间和签发秒都须满足延期约束，并且不早于最后一次变更。
 - 每次以完整 R（含 changes）重新计算规则摘要，最终摘要用于时间戳及排名。依次去掉末条变更、减去该条追加的名额、在数组为空时省略 changes 即可还原前一版。只有能重建的版本才匹配历史链接。冻结快照仍需完全一致。日志顺序为 registered、零至多条 amended、frozen、drawn，每条摘要均对应当时完整文档。独立见证工具逐版核对并保留历史。
 
+### 取消与异常说明
+
+- 未过期且尚未冻结时，主办方可向 `POST /api/events/{id}/cancel` 提交 `{rulesHash,cancellation:{reason,detail?}}`。reason 为 source（原帖受限）、prize（奖品无法提供）、entries（参与人数不足）、rules（规则设置错误）或 other（其他）。other 必填 detail。说明去除首尾空白后为 1 至 160 个 UTF-16 码元。
+- 服务器在 cancellation 中加入 at，不能早于登记或最近的规则变更。活动保留原规则摘要和历史版本，round 为 0，不能有 snapshot 或 result。取消与冻结只有先提交成功的一方生效。取消终止服务器采集，禁止修改、恢复和开奖。
+- 取消路径为 registered、零至多条 amended、cancelled。最后一项摘要为包含 cancellation 的完整文档摘要。取消时间由服务记录，理由由主办方提供，核对记录时应与独立保存的日志比对。
+- 冻结后主办方仅可通过 `POST /api/events/{id}/incident` 提交一次 `{rulesHash,detail}` 公开异常说明。说明和服务记录的时间由 status 接口的 incident 返回，独立于活动文档和开奖日志，不影响排名、核验和证明。
+
 ## 排名与证明
 
 1. 第 n 轮在 G + 3 × (n − 1) 开始。验证器用固定公钥通过 drand-client 验证该轮签名和随机值，拒绝其他轮次。

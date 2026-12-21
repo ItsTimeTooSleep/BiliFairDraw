@@ -1,3 +1,15 @@
+import type { Event } from './protocol.ts'
+
+export type Incident = { at: number; detail: string }
+export function drawVersion(e: Event) {
+  return [
+    e.rulesHash,
+    e.round,
+    !!e.result,
+    e.result?.review?.checks.length ?? 0,
+    ...(e.cancellation ? ['cancelled'] : []),
+  ].join('.')
+}
 export type Publication = {
   author: string
   url: string
@@ -6,7 +18,13 @@ export type Publication = {
   kind: string
 }
 export type CollectionState =
-  'scheduled' | 'running' | 'failed' | 'frozen' | 'reviewing' | 'complete'
+  | 'scheduled'
+  | 'running'
+  | 'failed'
+  | 'frozen'
+  | 'reviewing'
+  | 'complete'
+  | 'cancelled'
 export type CollectionReport = {
   method: 'server' | 'extension' | 'import'
   state: CollectionState

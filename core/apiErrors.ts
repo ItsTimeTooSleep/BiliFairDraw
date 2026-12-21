@@ -17,4 +17,5 @@ export const validationCodes = new Set([
   'records',
   'few',
   'invalid',
+  'explanation',
 ])

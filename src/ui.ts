@@ -103,6 +103,10 @@ export function error(e: any) {
       '操作太频繁，请稍后重试。',
       'Too many requests. Please wait and try again.',
     ),
+    explanation: t(
+      '请填写有效的公开说明，最多 160 字，不含换行或控制字符。',
+      'Enter a public statement of up to 160 characters without line breaks or control characters.',
+    ),
     expiredDraw: t(
       '本场活动已过期，请重新创建。',
       'This draw has expired. Start a new one.',

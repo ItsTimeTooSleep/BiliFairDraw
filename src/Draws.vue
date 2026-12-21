@@ -155,7 +155,11 @@ onMounted(load)
           <ExternalLink :size="14" aria-hidden="true" />
         </a>
         <span>{{ prizeSummary(e.rules, { showWinners: true }) }}</span>
-        <span>
+        <span v-if="e.cancellation"
+          >{{ t('取消时间', 'Cancelled on') }}
+          {{ time(e.cancellation.at) }}</span
+        >
+        <span v-else>
           {{ e.round ? t('开奖', 'Draw') : t('参与截止', 'Entries close') }}
           {{ time(e.round ? atRound(e.round) : e.rules.cutoff) }}
         </span>
@@ -167,6 +171,7 @@ onMounted(load)
         :reviewing="e.reviewing"
         :drawn="e.done"
         :expired="e.expired"
+        :cancelled="!!e.cancellation"
         :frozen="!!e.size"
       />
       <ChevronRight class="chevron" />

@@ -81,6 +81,7 @@ function submit() {
       const expected = amend(original, change, next.rules.changes?.at(-1)?.at)
       check(
         !next.snapshot &&
+          !next.cancellation &&
           !next.result &&
           next.registered === original.registered &&
           next.rulesHash === expected.rulesHash,

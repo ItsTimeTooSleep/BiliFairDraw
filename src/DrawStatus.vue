@@ -12,10 +12,13 @@ const props = defineProps<{
   closing?: boolean
   compact?: boolean
   expired?: boolean
+  cancelled?: boolean
 }>()
 
 const status = computed(() => {
   const { rules, current, compact } = props
+  if (props.cancelled)
+    return { key: 'cancelled', label: t('已取消', 'Cancelled') }
   if (props.expired && !props.frozen && !props.drawn)
     return { key: 'expired', label: t('已过期', 'Expired') }
   if (props.reviewing)
@@ -56,6 +59,7 @@ const status = computed(() => {
 .tag {
   background: color-mix(in srgb, currentColor 14%, var(--paper));
 }
+[data-status='cancelled'],
 [data-status='upcoming'] {
   color: light-dark(#586174, #c4cad6);
 }

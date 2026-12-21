@@ -17,7 +17,7 @@ export async function onRequest({ request, env, waitUntil }: Context) {
   const path = url.pathname
   const post = request.method === 'POST'
   const allowed = post
-    ? /^\/api\/events(?:\/[0-9a-f]{64}\/(?:freeze|amend|checks|profiles|collect|login|session|logout|publication))?$/.test(
+    ? /^\/api\/events(?:\/[0-9a-f]{64}\/(?:freeze|amend|cancel|incident|checks|profiles|collect|login|session|logout|publication))?$/.test(
         path,
       )
     : request.method === 'GET' &&

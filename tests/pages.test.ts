@@ -80,6 +80,8 @@ test('Pages routes only application API paths to the configured origin', async (
     '/api/events',
     '/api/events/' + id + '/freeze',
     '/api/events/' + id + '/amend',
+    '/api/events/' + id + '/cancel',
+    '/api/events/' + id + '/incident',
     '/api/events/' + id + '/checks',
     ...['login', 'session', 'logout', 'collect'].map(
       (action) => '/api/events/' + id + '/' + action,

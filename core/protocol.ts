@@ -104,6 +104,17 @@ export interface FollowReview {
   checks: FollowCheck[]
   next?: string
 }
+export const cancellationReasons = [
+  'source',
+  'prize',
+  'entries',
+  'rules',
+  'other',
+] as const
+export type Cancellation = {
+  reason: (typeof cancellationReasons)[number]
+  detail?: string
+}
 export interface Event {
   version: 'BFD/2'
   id: string
@@ -111,6 +122,7 @@ export interface Event {
   rulesHash: string
   round: number
   registered: number
+  cancellation?: Cancellation & { at: number }
   snapshot?: { entries: Entry[]; hash: string; at: number; timestamp: string }
   result?: { beacon: Beacon; ranking: string[]; review?: FollowReview }
 }
@@ -300,8 +312,45 @@ export function register(r: Rules, registered = now()): Event {
     rulesHash: hash([version, id, quicknet.hash, timingOf(r).seconds, r]),
   }
 }
+function checkMutable(event: Event) {
+  check(
+    event.version === 'BFD/2' &&
+      !event.snapshot &&
+      !event.result &&
+      !event.cancellation,
+    'locked',
+  )
+}
+export function checkExplanation(text: string) {
+  validText(text, 160, false, 'explanation')
+  check(/[^\s\p{Cf}]/u.test(text), 'explanation')
+}
+export function cancelDraw(
+  event: Event,
+  input: Cancellation,
+  at = now(),
+): Event {
+  checkMutable(event)
+  check(
+    Number.isSafeInteger(at) &&
+      at >= (event.rules.changes?.at(-1)?.at ?? event.registered) &&
+      at < 4102444800,
+  )
+  check(
+    input &&
+      typeof input === 'object' &&
+      cancellationReasons.includes(input.reason),
+  )
+  check(
+    Object.keys(input).sort().join() ===
+      (input.detail === undefined ? 'reason' : 'detail,reason'),
+  )
+  if (input.reason === 'other' || input.detail !== undefined)
+    checkExplanation(input.detail!)
+  return { ...event, cancellation: { ...input, at } }
+}
 export function amend(event: Event, input: Amendment, at = now()): Event {
-  check(event.version === 'BFD/2' && !event.snapshot && !event.result, 'locked')
+  checkMutable(event)
   check(input && typeof input === 'object' && !('at' in input))
   const r = event.rules
   return register(
@@ -328,6 +377,7 @@ const compare = (a: string, b: string) =>
 export const normalize = project
 function prepareList(event: Event, entries: Entry[], at: number) {
   const r = event.rules
+  check(!event.cancellation, 'locked')
   check(
     !event.snapshot &&
       Number.isSafeInteger(at) &&
@@ -397,6 +447,12 @@ export async function freezeWithStamp(
 // For comparing or exporting an already verified event, without network or signature checks.
 export function structure(e: Event) {
   const registered = register(e.rules, e.registered)
+  if (e.cancellation) {
+    const { at, ...input } = e.cancellation
+    const cancelled = cancelDraw(registered, input, at)
+    check(canonical(e) === canonical(cancelled), 'commitment')
+    return cancelled
+  }
   const base = e.snapshot
     ? freeze(
         registered,
@@ -623,7 +679,14 @@ export interface LogRow {
   seq: number
   prev: string
   id: string
-  kind: 'registered' | 'amended' | 'frozen' | 'ranked' | 'checked' | 'drawn'
+  kind:
+    | 'registered'
+    | 'amended'
+    | 'cancelled'
+    | 'frozen'
+    | 'ranked'
+    | 'checked'
+    | 'drawn'
   at: number
   digest: string
   head: string
@@ -643,17 +706,19 @@ export function append(last: LogRow | undefined, e: Event, at: number): LogRow {
     seq: (last?.seq ?? 0) + 1,
     prev: last?.head ?? '0'.repeat(64),
     id: e.id,
-    kind: review?.next
-      ? review.checks.length
-        ? ('checked' as const)
-        : ('ranked' as const)
-      : e.result
-        ? ('drawn' as const)
-        : e.snapshot
-          ? ('frozen' as const)
-          : e.rules.changes?.length
-            ? ('amended' as const)
-            : ('registered' as const),
+    kind: e.cancellation
+      ? ('cancelled' as const)
+      : review?.next
+        ? review.checks.length
+          ? ('checked' as const)
+          : ('ranked' as const)
+        : e.result
+          ? ('drawn' as const)
+          : e.snapshot
+            ? ('frozen' as const)
+            : e.rules.changes?.length
+              ? ('amended' as const)
+              : ('registered' as const),
     at,
     digest: hash(
       review?.next && review.checks.length
@@ -679,7 +744,9 @@ export function audit(rows: LogRow[], old: LogRow[] = []) {
       !state
         ? row.kind === 'registered'
         : state === 'registered' || state === 'amended'
-          ? row.kind === 'amended' || row.kind === 'frozen'
+          ? row.kind === 'amended' ||
+            row.kind === 'frozen' ||
+            row.kind === 'cancelled'
           : state === 'frozen'
             ? row.kind === 'drawn' || row.kind === 'ranked'
             : (state === 'ranked' || state === 'checked') &&

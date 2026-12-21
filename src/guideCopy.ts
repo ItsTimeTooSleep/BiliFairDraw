@@ -34,8 +34,8 @@ export const chapters = computed(() => [
       ),
     ],
     system: t(
-      '创建后，截止时间和参与条件锁定。冻结前仍可公开追加奖项或推迟名单确认。',
-      'Entry rules and the deadline are fixed. Before locking, the host can publicly add prizes or postpone confirmation.',
+      '截止时间和参与条件固定。名单锁定前可追加奖项、推迟确认或在管理页底部取消抽奖。变更和取消原因公开保留。',
+      'Entry rules and the deadline are fixed. Until the list locks, hosts can add prizes, postpone confirmation or cancel at the bottom of the management page. Changes and reasons remain public.',
     ),
   },
   {
