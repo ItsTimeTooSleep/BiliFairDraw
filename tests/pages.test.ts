@@ -15,6 +15,11 @@ test('private binding forwards only approved requests and never falls back to pu
       async fetch(request: Request) {
         calls.push(request)
         if (request.url.endsWith('/log')) throw Error('offline')
+        if (request.url.endsWith('/events'))
+          return Response.json(
+            {},
+            { status: 307, headers: { Location: 'https://other.test' } },
+          )
         return Response.json([])
       },
     },
@@ -38,6 +43,8 @@ test('private binding forwards only approved requests and never falls back to pu
   assert.equal(calls[0].url, 'https://bfd.internal/api/events?before=9')
   assert.equal(calls[0].headers.get('X-BFD-Key'), env.BFD_EDGE_KEY)
   assert.equal(calls[0].headers.has('CF-Access-Client-Secret'), false)
+  assert.equal(calls[0].redirect, 'manual')
+  assert.equal((await call('/api/events')).status, 502)
   assert.equal((await call('/api/log')).status, 502)
   assert.equal(network.mock.callCount(), 0)
 })
@@ -133,7 +140,7 @@ test('Pages routes only application API paths to the configured origin', async (
     const [target, init] = mock.mock.calls.at(-1)!.arguments
     assert.equal(String(target), api + path)
     assert.equal(init!.method, 'POST')
-    assert.equal(init!.redirect, 'error')
+    assert.equal(init!.redirect, 'manual')
     const headers = new Headers(init!.headers)
     assert.equal(headers.get('Authorization'), 'Bearer test')
     assert.equal(headers.get('X-Invite'), 'fixture')

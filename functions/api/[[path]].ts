@@ -114,7 +114,7 @@ export async function onRequest({ request, env, waitUntil }: Context) {
               response: token,
               remoteip: ip,
             }),
-            redirect: 'error',
+            redirect: 'manual',
             signal: AbortSignal.timeout(8000),
           },
         )
@@ -132,13 +132,15 @@ export async function onRequest({ request, env, waitUntil }: Context) {
     const init: RequestInit = {
       method: request.method,
       headers,
-      body: request.body,
-      redirect: 'error',
+      body: post ? request.body : undefined,
+      redirect: 'manual',
       signal: AbortSignal.timeout(65000),
     }
     const response = service
       ? await service.fetch(new Request(target, init))
       : await fetch(target, init)
+    // Workers with older compatibility dates require manual redirect handling.
+    if (response.status >= 300 && response.status < 400) return fail(502)
     if (!response.headers.get('content-type')?.startsWith('application/json'))
       return fail(502)
     const reply = new Response(response.body, {
