@@ -46,6 +46,10 @@ export interface Rules {
   instance?: string
   // Omitted in original BFD/2 host submissions (extension or imported file).
   collection?: 'server'
+  // Automatic collection starts without a separate host request.
+  auto?: true
+  // Absolute quicknet time, mutually exclusive with a relative wait.
+  drawAt?: number
   timing?: DrawTiming
   filters?: Filters
   source: string
@@ -64,6 +68,7 @@ export type CreateRules = Omit<Rules, 'prize' | 'cutoff'> & {
 }
 export function registerDraw(input: CreateRules, registered = now()) {
   check(input.changes === undefined)
+  check(input.drawAt === undefined || input.timing === undefined, 'drawAt')
   const { prize = '', cutoff, timing, ...rules } = input
   if (timing !== undefined) check(validTiming(timing), 'timing')
   // Keep the original representation for the identical notice preset.
@@ -154,6 +159,14 @@ export const roundFor = (
 ) => Math.ceil((at + seconds - quicknet.genesis_time) / quicknet.period) + 1
 export const atRound = (r: number) =>
   quicknet.genesis_time + (r - 1) * quicknet.period
+export function validDrawAt(at: number, cutoff: number, registered: number) {
+  return (
+    Number.isSafeInteger(at) &&
+    at < 4102444800 &&
+    at >= Math.max(cutoff, registered) + minWait &&
+    atRound(roundFor(at, 0)) === at
+  )
+}
 export function sourceOf(input: string) {
   const m = input
     .trim()
@@ -252,6 +265,9 @@ function validateChanges(r: Rules, registered: number) {
   }
   check(prizeGroups(r)[0].count >= 1, 'prize')
 }
+export function drawId(source: string, instance?: string) {
+  return hash(instance ? ['BFD/2', source, instance] : ['BFD/2', source])
+}
 export function register(r: Rules, registered = now()): Event {
   const keys = ['count', 'cutoff', 'prize', 'reserves', 'source', 'title']
   if (r.instance !== undefined) {
@@ -272,7 +288,6 @@ export function register(r: Rules, registered = now()): Event {
     check(validTiming(r.timing), 'timing')
     keys.push('timing')
   }
-  check(Object.keys(r).sort().join() === keys.sort().join())
   check(
     typeof r.source === 'string' && r.source && sourceOf(r.source) === r.source,
     'source',
@@ -297,19 +312,41 @@ export function register(r: Rules, registered = now()): Event {
     Number.isSafeInteger(r.cutoff) && r.cutoff > 0 && r.cutoff < 4102444800,
     'time',
   )
+  if (r.auto !== undefined) {
+    check(r.collection === 'server' && r.auto === true)
+    keys.push('auto')
+  }
+  if (r.drawAt !== undefined) {
+    check(
+      r.auto && !r.timing && validDrawAt(r.drawAt, r.cutoff, registered),
+      'drawAt',
+    )
+    keys.push('drawAt')
+  }
+  check(Object.keys(r).sort().join() === keys.sort().join())
   validateChanges(r, registered)
+  if (r.drawAt)
+    check(
+      confirmAfter(r) < r.drawAt &&
+        (r.changes?.at(-1)?.at ?? registered) < r.drawAt,
+      'roundClosed',
+    )
   if (r.filters !== undefined) validateFilters(r.filters, r.cutoff, r.source)
   const version = 'BFD/2'
-  const id = hash(
-    r.instance ? [version, r.source, r.instance] : [version, r.source],
-  )
+  const id = drawId(r.source, r.instance)
   return {
     version,
     id,
     rules: r,
     registered,
-    round: 0,
-    rulesHash: hash([version, id, quicknet.hash, timingOf(r).seconds, r]),
+    round: r.drawAt ? roundFor(r.drawAt, 0) : 0,
+    rulesHash: hash([
+      version,
+      id,
+      quicknet.hash,
+      r.drawAt ? 0 : timingOf(r).seconds,
+      r,
+    ]),
   }
 }
 function checkMutable(event: Event) {
@@ -387,6 +424,8 @@ function prepareList(event: Event, entries: Entry[], at: number) {
       at > r.cutoff,
     'window',
   )
+  if (r.drawAt)
+    check(at < r.drawAt && event.round === roundFor(r.drawAt, 0), 'roundClosed')
   const list = normalize(entries, r.cutoff, r.filters)
   check(list.length >= r.count + r.reserves, 'few')
   return { entries: list, hash: hash(list) }
@@ -411,7 +450,9 @@ export function freeze(
   )
   return {
     ...event,
-    round: roundFor(at, timingOf(event.rules).seconds),
+    round: event.rules.drawAt
+      ? event.round
+      : roundFor(at, timingOf(event.rules).seconds),
     snapshot: { ...list, at, timestamp },
   }
 }
@@ -439,7 +480,10 @@ export async function freezeWithStamp(
     // A slow timestamp response must not lock an already published round.
     check(atRound(frozen.round) > clock(), 'timestamp')
     return frozen
-  } catch {
+  } catch (err) {
+    if (event.rules.drawAt && clock() >= event.rules.drawAt)
+      throw Error('roundClosed')
+    if (err instanceof Error && err.message === 'roundClosed') throw err
     throw Error('timestamp')
   }
 }
@@ -623,11 +667,21 @@ export async function resolveDraw(e: Event, beacon: Beacon): Promise<Event> {
     },
   }
 }
+// A fixed-round registration pins the original schedule even before a list exists.
+export function checkPrior(base: Event, prior: Event) {
+  const pinned = structure(prior)
+  if (!pinned.snapshot && pinned.rules.drawAt && !prior.result)
+    check(
+      ruleHistory(base).some((v) => canonical(v) === canonical(pinned)),
+      'changed',
+    )
+  else
+    check(pinned.snapshot && canonical(base) === canonical(pinned), 'changed')
+}
 export async function verify(e: Event, prior?: Event) {
   const base = structure(e)
   if (prior) {
-    const pinned = structure(prior)
-    check(pinned.snapshot && canonical(base) === canonical(pinned), 'changed')
+    checkPrior(base, prior)
     if (prior.result) {
       const earlier = await verify(prior)
       const checks = earlier.result!.review?.checks

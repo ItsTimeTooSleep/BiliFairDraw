@@ -120,6 +120,7 @@ const issue = computed(() => {
     )
   if (
     [
+      'roundClosed',
       'few',
       'entriesLimit',
       'expiredDraw',
@@ -176,7 +177,9 @@ const issue = computed(() => {
         !active ||
         logged ||
         qr ||
-        (scheduled && report?.authenticated && current < earliest)
+        (scheduled &&
+          (report?.authenticated || draw.rules.filters?.followMode) &&
+          current < earliest)
       "
       class="account"
     >
@@ -242,6 +245,22 @@ const issue = computed(() => {
         )
       }}</small>
     </div>
+    <p
+      v-if="
+        scheduled &&
+        draw.rules.auto &&
+        report?.authenticated &&
+        (!logged || earliest >= session.expires!)
+      "
+      class="warning"
+    >
+      {{
+        t(
+          '开奖前核验关注需要原帖作者账号。请在采集前一小时内扫码，未登录将暂停采集。',
+          'Pre-draw follow checks require the author to sign in within an hour of collection. Otherwise collection pauses.',
+        )
+      }}
+    </p>
     <p v-if="problem || issue" role="alert" class="warning">
       {{ problem || issue }}
     </p>
@@ -254,7 +273,11 @@ const issue = computed(() => {
             : t('正在采集并锁定名单…', 'Collecting and locking the list…')
       }}
     </p>
-    <template v-else-if="!awaitingRank">
+    <template
+      v-else-if="
+        !awaitingRank && (!draw.rules.auto || report?.state === 'failed')
+      "
+    >
       <p v-if="!logged && !needsLogin && !qr" class="muted">
         {{
           t(

@@ -15,6 +15,15 @@ export function shareText(event: Event, origin: string, en = false) {
     (en
       ? 'Draw hosted on BiliFairDraw'
       : '本次抽奖使用 BiliFairDraw，点击查看活动详情') +
+    (event.rules.drawAt
+      ? '\n' +
+        (en ? 'Fixed round' : '预定开奖轮次') +
+        ' · drand quicknet #' +
+        event.round +
+        ' · ' +
+        date(event.rules.drawAt) +
+        ' UTC+8'
+      : '') +
     '\n' +
     drawURL(event, origin)
   )

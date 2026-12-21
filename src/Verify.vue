@@ -11,6 +11,7 @@ import {
 } from 'lucide-vue-next'
 import {
   verify,
+  checkPrior,
   hash,
   validate,
   check,
@@ -73,16 +74,21 @@ async function run() {
         snapshot.value = original
         return
       }
-      check(original.snapshot)
+      check(original.snapshot || original.rules.drawAt)
       if (prior.value) {
         check(!prior.value.result, 'changed')
-        check(hash(original) === hash(await validate(prior.value)), 'changed')
+        checkPrior(original, prior.value)
       }
       snapshot.value = original
-      message.value = t(
-        '快照核对通过。请导入开奖证明以复算中奖结果。',
-        'Snapshot hash matches. Load a signed proof to verify the result.',
-      )
+      message.value = !original.snapshot
+        ? t(
+            '已核对预定时间、轮次和规则哈希。名单尚未锁定。',
+            'Scheduled time, round and rules hash checked. The list is not yet locked.',
+          )
+        : t(
+            '快照核对通过。请导入开奖证明以复算中奖结果。',
+            'Snapshot hash matches. Load a signed proof to verify the result.',
+          )
       return
     }
     event.value = await verify(input, prior.value)
@@ -107,7 +113,10 @@ async function choose(e: Event, early = false) {
     const earlier = await read(f)
     if (earlier.result) await verify(earlier)
     else await validate(earlier)
-    check(earlier.snapshot && (!earlier.result || earlier.result.review))
+    check(
+      (earlier.snapshot && (!earlier.result || earlier.result.review)) ||
+        (earlier.rules.drawAt && !earlier.cancellation && !earlier.result),
+    )
     prior.value = earlier
     pin.value = f.name
     await run()
@@ -118,8 +127,8 @@ async function choose(e: Event, early = false) {
     snapshot.value = undefined
     failed.value = true
     message.value = t(
-      '请提供冻结快照或先前保存的关注核验证明。',
-      'Choose a frozen snapshot or an earlier follow check proof.',
+      '请提供定时开奖规则、冻结快照或先前保存的关注核验证明。',
+      'Choose fixed draw rules, a frozen snapshot or an earlier follow check proof.',
     )
   } finally {
     busy.value = false
@@ -155,8 +164,8 @@ async function choose(e: Event, early = false) {
           ><FileJson />{{
             pin ||
             t(
-              '对照早期快照或核验记录（可选）',
-              'Compare a snapshot or earlier checks (optional)',
+              '对照定时开奖规则、早期快照或核验记录（可选）',
+              'Compare fixed draw rules, a snapshot or earlier checks (optional)',
             )
           }}<input
             type="file"
@@ -211,6 +220,11 @@ async function choose(e: Event, early = false) {
           </p>
           <code>{{ hash(snapshot) }}</code>
         </div>
+        <p v-if="!snapshot.snapshot && snapshot.rules.drawAt" class="muted">
+          {{ timingLabel(snapshot.rules) }} · drand quicknet #{{
+            snapshot.round
+          }}
+        </p>
         <PrizeSummary :rules="snapshot.rules" />
         <ChangeHistory :event="snapshot" />
         <NoticeCheck v-if="!snapshot.cancellation" :event="snapshot" />
@@ -224,7 +238,11 @@ async function choose(e: Event, early = false) {
             )
           }}
         </p>
-        <Result :event="event" :pinned="!!prior">
+        <Result
+          :event="event"
+          :pinned="!!prior"
+          :pinned-rules="!!prior && !prior.snapshot"
+        >
           <template #notice><NoticeCheck :event="event" /></template>
         </Result>
       </template>

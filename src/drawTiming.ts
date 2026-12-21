@@ -5,7 +5,7 @@ import {
   type DrawMode,
   type Rules,
 } from '../core/protocol'
-import { t } from './ui'
+import { t, time } from './ui'
 
 export type Duration = { minutes: string; seconds: string }
 export function preset(mode: DrawMode): Duration {
@@ -41,7 +41,9 @@ export function durationLabel(seconds: number) {
     .filter(Boolean)
     .join(' ')
 }
-export function timingLabel(rules: Pick<Rules, 'timing'>) {
+export function timingLabel(rules: Pick<Rules, 'timing' | 'drawAt'>) {
+  if (rules.drawAt !== undefined)
+    return t('定时开奖', 'Fixed draw') + ' · ' + time(rules.drawAt)
   const { mode, seconds } = timingOf(rules)
   return (
     modeLabel(mode) +

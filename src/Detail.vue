@@ -782,10 +782,15 @@ function compute() {
     </div>
     <div v-else-if="status?.expired && !e.snapshot" class="warning">
       {{
-        t(
-          '活动已过期，未锁定名单。',
-          'This draw expired without a locked list.',
-        )
+        e.rules.drawAt && current >= e.rules.drawAt
+          ? t(
+              '预定轮次前未锁定名单，本场已停止。不能补交名单或改用其他轮次。',
+              'The list was not locked before the fixed round. This draw has stopped. No late submissions or replacement round.',
+            )
+          : t(
+              '活动已过期，未锁定名单。',
+              'This draw expired without a locked list.',
+            )
       }}
     </div>
     <div class="layout">
@@ -1250,6 +1255,13 @@ function compute() {
             )
           }}</InfoTip>
         </h2>
+        <p v-if="e.rules.auto && !e.cancellation" class="muted">
+          {{ t('服务器自动开奖', 'Automatic server draw') }}
+          <template v-if="e.rules.drawAt">
+            · {{ t('创建时已锁定轮次', 'Round fixed at creation') }}<br />
+            drand quicknet #{{ e.round }}
+          </template>
+        </p>
         <ol v-if="e.cancellation">
           <li>
             {{ t('活动创建', 'Draw created')
@@ -1278,9 +1290,11 @@ function compute() {
                 (e.rules.filters?.followMode
                   ? t('生成排名 · ', 'Ranking · ')
                   : '') +
-                  (e.round
-                    ? timingLabel(e.rules)
-                    : modeLabel(timingOf(e.rules).mode)),
+                  (e.rules.drawAt
+                    ? t('预定开奖', 'Scheduled draw')
+                    : e.round
+                      ? timingLabel(e.rules)
+                      : modeLabel(timingOf(e.rules).mode)),
                 e.round ? atRound(e.round) : undefined,
               ],
             ] as const"
@@ -1294,9 +1308,11 @@ function compute() {
               date
                 ? time(date)
                 : i === 1
-                  ? e.rules.collection
-                    ? t('采集后自动锁定', 'Locked after collection')
-                    : t('截止后由主办方确认', 'By the host after closing')
+                  ? status?.expired
+                    ? t('未锁定', 'Not locked')
+                    : e.rules.collection
+                      ? t('采集后自动锁定', 'Locked after collection')
+                      : t('截止后由主办方确认', 'By the host after closing')
                   : t(
                       `确认名单后约 ${waitLabel(e.rules)}`,
                       `About ${waitLabel(e.rules)} after confirmation`,
@@ -1361,7 +1377,7 @@ function compute() {
     </div>
     <DrawAction
       v-if="owner && (!e.snapshot || !incident)"
-      :key="e.rulesHash + '.' + e.round"
+      :key="e.rulesHash + '.' + e.round + '.' + !!e.snapshot"
       :event="e"
       :owner="owner"
       @cancelled="cancelled"

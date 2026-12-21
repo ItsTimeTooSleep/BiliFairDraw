@@ -9,6 +9,8 @@ export const validationCodes = new Set([
   'slots',
   'time',
   'timing',
+  'drawAt',
+  'roundClosed',
   'registrationTime',
   'filters',
   'filtersStart',

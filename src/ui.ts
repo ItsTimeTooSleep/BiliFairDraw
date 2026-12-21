@@ -59,6 +59,14 @@ export function error(e: any) {
       '评论开始时间晚于实际截止时间。请返回修改开始时间，或指定更晚的截止时间。',
       'Comments start after entries close. Edit the start time or choose a later closing time.',
     ),
+    drawAt: t(
+      '请指定有效的开奖时间，至少比当前时间和参与截止时间都晚 15 秒。',
+      'Choose a draw time at least 15 seconds after both now and the entry deadline.',
+    ),
+    roundClosed: t(
+      '名单必须在预定轮次前锁定，不能补交名单或更换轮次。',
+      'The list must be locked before the fixed round. Late entries and round changes are not allowed.',
+    ),
     timing: t(
       '等待时长须在 15 秒至 24 小时之间。请填写整数，秒数为 0 至 59。',
       'Choose a wait of 15 seconds to 24 hours. Use whole minutes and 0–59 seconds.',

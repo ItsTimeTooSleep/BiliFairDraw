@@ -1,13 +1,26 @@
 import { needsReactions, reactionsOnly, type Filters } from '../core/filters'
-import { validTiming, type CreateRules, type Prize } from '../core/protocol'
+import {
+  now,
+  validDrawAt,
+  validTiming,
+  type CreateRules,
+  type Prize,
+} from '../core/protocol'
 import { validMinute } from './localMinute'
 import { t, error } from './ui'
 
 export type FieldErrors = Record<string, string>
-export function drawErrors(r: CreateRules, prizes: Prize[]) {
+export function drawErrors(r: CreateRules, prizes: Prize[], at = now()) {
   const issues: FieldErrors = {}
   if (r.timing && !validTiming(r.timing))
     issues.timing = error(new Error('timing'))
+  if (
+    r.drawAt !== undefined &&
+    !validDrawAt(r.drawAt, r.cutoff === 'now' ? at : r.cutoff, at)
+  )
+    issues.drawAt = error(new Error('drawAt'))
+  if (r.auto && r.cutoff !== 'now' && r.cutoff > at + 30 * 86400)
+    issues.cutoff = error(new Error('scheduleWindow'))
   if (!r.source) issues.source = error(new Error('source'))
   if (!r.title) issues.title = t('请填写活动名称。', 'Enter a draw title.')
   if (/[\u0000-\u001f\u202a-\u202e]/.test(r.title))

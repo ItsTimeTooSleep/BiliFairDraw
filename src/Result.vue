@@ -32,6 +32,7 @@ import { exportFile, origin } from './client'
 const props = defineProps<{
   event: Event
   pinned?: boolean
+  pinnedRules?: boolean
   detail?: boolean
 }>()
 const q = ref('')
@@ -170,7 +171,14 @@ function announcement() {
       </InfoTip>
     </div>
     <p class="muted" v-if="pinned">
-      {{ t('与导入的早期快照相符。', 'Matches your earlier snapshot.') }}
+      {{
+        pinnedRules
+          ? t(
+              '预定轮次和规则沿革与导入的规则相符。',
+              'Round and rule history match your saved rules.',
+            )
+          : t('与导入的早期快照相符。', 'Matches your earlier snapshot.')
+      }}
     </p>
     <template v-if="!detail">
       <p class="muted">

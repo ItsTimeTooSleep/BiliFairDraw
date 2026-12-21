@@ -14,8 +14,8 @@ export const chapters = computed(() => [
         'For easy checks, count the first valid top-level comment per UID. Choose a notice period long enough for people to check the list.',
       ),
       t(
-        '在「分享活动」中复制带规则哈希的链接，发到原帖评论区并置顶。保留创建时的浏览器和站点数据，之后还要用它确认名单。',
-        'Copy the full link with the rules hash from “Share draw”. Post it as a comment on the original post and pin it. Keep the same browser and site data to confirm the list later.',
+        '在「分享活动」中复制带规则哈希的链接，发到原帖评论区并置顶。保留创建时的浏览器和站点数据，之后可用它管理活动。',
+        'Copy the full link with the rules hash from “Share draw”. Post it as a comment on the original post and pin it. Keep the same browser and site data to manage the draw later.',
       ),
     ],
     guest: [
@@ -42,8 +42,8 @@ export const chapters = computed(() => [
     host: [
       t('截止后，重新读一次名单', 'Collect again after entries close'),
       t(
-        '服务器采集可提前预约，截止后自动筛选并锁定。选择本地插件时，在管理页点「获取参与名单」，截止前的预览不能直接提交。',
-        'Schedule server collection to filter and lock the list after closing. For the extension, select “Get participants” after closing. Earlier previews cannot be submitted.',
+        '服务器采集可选自动开奖，截止后自动筛选并锁定。指定开奖时间会在创建时锁定轮次。选择本地插件时，在管理页点「获取参与名单」，截止前的预览不能直接提交。',
+        'Choose automatic server collection to lock the list after closing. A fixed draw time commits the round at creation. For the extension, select “Get participants” after closing. Earlier previews cannot be submitted.',
       ),
       t(
         '对照原帖检查数量，搜索几个临近截止时间的 UID。遇到缺页或读取中断，先查明原因再重试。',
@@ -93,8 +93,8 @@ export const chapters = computed(() => [
     guest: [
       t('看清锁定的是哪一份名单', 'Identify the locked list'),
       t(
-        '从保存的链接回到活动详情，确认活动和原帖一致。截止只代表停止参与，还要等 UP 主确认名单。',
-        'Reopen your saved link and check the original post. Closing ends entries. The host still needs to confirm the list.',
+        '从保存的链接回到活动详情，确认活动和原帖一致。截止只代表停止参与，还要等待名单锁定。',
+        'Reopen your saved link and check the original post. Closing ends entries. Wait for the list to be locked.',
       ),
       t(
         '查看是否追加奖品或推迟确认。若链接提示规则不符，保留提示和原帖，向 UP 主核实。',
@@ -142,8 +142,8 @@ export const chapters = computed(() => [
       ),
     ],
     system: t(
-      '倒计时从时间戳签发时开始。置顶需要 UP 主手动完成，未置顶也会按约定轮次开奖。',
-      'The countdown starts when the timestamp is issued. Pinning is manual. The scheduled round stays the same even without a notice.',
+      '定时开奖按创建时锁定的轮次执行，错过锁定期限则停止。其他模式从时间戳签发时开始倒计时。置顶需要 UP 主手动完成，未置顶也会按约定轮次开奖。',
+      'Fixed draws stop if the list misses the agreed round. Other countdowns start at timestamp issuance. Pinning is manual. The scheduled round stays the same even without a notice.',
     ),
   },
   {

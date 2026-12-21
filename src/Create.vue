@@ -23,6 +23,8 @@ import {
 import {
   now,
   registerDraw,
+  roundFor,
+  minWait,
   sourceOf,
   validate,
   check,
@@ -69,6 +71,9 @@ watch(options, () => (sessionStorage.options = JSON.stringify(options.value)), {
 })
 const form = reactive({
   server: !connected.value,
+  auto: !sessionStorage.draft,
+  fixed: false,
+  drawTime: '',
   title: '',
   source: '',
   prize: '',
@@ -82,6 +87,9 @@ const form = reactive({
   ...JSON.parse(sessionStorage.draft || '{}'),
 }) as {
   server: boolean
+  auto: boolean
+  fixed: boolean
+  drawTime: string
   title: string
   source: string
   prize: string
@@ -98,6 +106,23 @@ let lastCustom = ''
 function chooseCutoff(custom: boolean) {
   if (form.cutoff) lastCustom = form.cutoff
   form.cutoff = custom ? lastCustom || endOfDay(now(), 1) : null
+}
+const automatic = computed(() => form.server && form.auto)
+const fixed = computed(() => automatic.value && form.fixed)
+const earliestDraw = computed(
+  () =>
+    Math.ceil(
+      (Math.max(now(), parseMinute(form.cutoff || '') || 0) + minWait) / 60,
+    ) * 60,
+)
+function chooseFixed() {
+  form.fixed = true
+  if (!form.drawTime)
+    form.drawTime = local(
+      Math.ceil(Math.max(now(), parseMinute(form.cutoff || '') || 0) / 60) *
+        60 +
+        600,
+    )
 }
 const configured = computed(() => {
   const f = options.value
@@ -136,7 +161,15 @@ const instance = (sessionStorage.drawInstance ||= Array.from(
 const rules = computed<CreateRules>(() => ({
   instance,
   ...(form.server ? { collection: 'server' as const } : {}),
-  timing: { mode: form.mode, seconds: totalSeconds(form.waits[form.mode]) },
+  ...(automatic.value ? { auto: true as const } : {}),
+  ...(fixed.value
+    ? { drawAt: parseMinute(form.drawTime) }
+    : {
+        timing: {
+          mode: form.mode,
+          seconds: totalSeconds(form.waits[form.mode]),
+        },
+      }),
   count: groups.value.reduce((sum, p) => sum + p.count, 0),
   ...(form.extraPrizes.length ? { extraPrizes: groups.value.slice(1) } : {}),
   reserves: form.reserves,
@@ -146,12 +179,12 @@ const rules = computed<CreateRules>(() => ({
   prize: form.prize.trim(),
   cutoff: form.cutoff === null ? 'now' : parseMinute(form.cutoff),
 }))
-const review = computed(() => registerDraw(rules.value).rules)
 const setup = ref<HTMLFormElement>()
 const filters = ref<InstanceType<typeof RulesForm>>()
 const checkedAt = ref(0)
+const review = computed(() => registerDraw(rules.value, checkedAt.value).rules)
 const errors = computed<FieldErrors>(() =>
-  checkedAt.value ? drawErrors(rules.value, groups.value) : {},
+  checkedAt.value ? drawErrors(rules.value, groups.value, checkedAt.value) : {},
 )
 const filterErrors = computed<FieldErrors>(() =>
   checkedAt.value && configured.value
@@ -184,7 +217,7 @@ function next() {
 }
 async function submit() {
   await run(async () => {
-    const { id } = registerDraw(rules.value)
+    const { id } = registerDraw(rules.value, checkedAt.value)
     const key = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
       b.toString(16).padStart(2, '0'),
     ).join('')
@@ -428,11 +461,6 @@ async function submit() {
                   )
             }}</small>
           </fieldset>
-          <DrawTimingField
-            v-model:mode="form.mode"
-            v-model:waits="form.waits"
-            :error="errors.timing"
-          />
           <fieldset class="closing collection-choice">
             <legend>{{ t('名单获取方式', 'Participant list source') }}</legend>
             <div class="closing-options" :class="{ custom: !form.server }">
@@ -454,8 +482,8 @@ async function submit() {
             <small>{{
               form.server
                 ? t(
-                    '无需插件。创建后可预约或立即采集。服务器按公开规则筛选并直接锁定名单，主办方不能增删记录。核验关注需原帖作者扫码登录 B 站。',
-                    'No extension needed. Schedule or start after creation. The server filters and locks entries without host edits. Follow checks require the author’s Bilibili sign-in.',
+                    '无需插件。服务器按公开规则筛选并直接锁定名单，主办方不能增删记录。核验关注需原帖作者扫码登录 B 站。',
+                    'No extension needed. The server filters and locks entries without host edits. Follow checks require the author’s Bilibili sign-in.',
                   )
                 : t(
                     '在本机用浏览器插件读取，或手动导入文件。核对后由你提交名单，B 站登录凭据留在本机。',
@@ -463,6 +491,77 @@ async function submit() {
                   )
             }}</small>
           </fieldset>
+          <fieldset v-if="form.server" class="closing">
+            <legend>{{ t('开奖触发方式', 'Start collection') }}</legend>
+            <div class="closing-options" :class="{ custom: !form.auto }">
+              <button
+                type="button"
+                :aria-pressed="form.auto"
+                @click="form.auto = true"
+              >
+                {{ t('自动开奖', 'Automatic') }}
+              </button>
+              <button
+                type="button"
+                :aria-pressed="!form.auto"
+                @click="form.auto = false"
+              >
+                {{ t('手动启动', 'Manual start') }}
+              </button>
+            </div>
+            <small>{{
+              form.auto
+                ? t(
+                    '截止后服务器自动采集并锁定名单，创建后可关闭网页。采集失败时请回到管理页处理。',
+                    'The server collects and locks entries after closing. You can close this tab. Return to manage the draw if collection fails.',
+                  )
+                : t(
+                    '创建后在管理页选择立即采集或预约采集，锁定名单后自动开奖。',
+                    'Start or schedule collection on the management page. The draw runs automatically once the list is locked.',
+                  )
+            }}</small>
+          </fieldset>
+          <fieldset v-if="automatic" class="closing">
+            <legend>{{ t('开奖时间', 'Draw time') }}</legend>
+            <div class="closing-options" :class="{ custom: fixed }">
+              <button
+                type="button"
+                :aria-pressed="!fixed"
+                @click="form.fixed = false"
+              >
+                {{ t('锁定后倒计时', 'After list lock') }}
+              </button>
+              <button type="button" :aria-pressed="fixed" @click="chooseFixed">
+                {{ t('指定开奖时间', 'Fixed time') }}
+              </button>
+            </div>
+            <template v-if="fixed">
+              <DateTimeField
+                v-model="form.drawTime"
+                required
+                :min="earliestDraw"
+                :label="t('指定开奖时间', 'Scheduled draw time')"
+                :error="errors.drawAt"
+              />
+              <small v-if="rules.drawAt && !errors.drawAt" aria-live="polite">
+                {{ t('创建时锁定', 'Locked at creation') }} · drand quicknet #{{
+                  roundFor(rules.drawAt, 0)
+                }}
+              </small>
+              <small>{{
+                t(
+                  '请为采集和核验预留充足时间。若开奖前未锁定名单，本场将停止，不能补交或换轮。',
+                  'Allow time for collection and verification. If the list is not locked in time, the draw stops. No late submissions or replacement round.',
+                )
+              }}</small>
+            </template>
+          </fieldset>
+          <DrawTimingField
+            v-if="!fixed"
+            v-model:mode="form.mode"
+            v-model:waits="form.waits"
+            :error="errors.timing"
+          />
           <RulesForm
             ref="filters"
             v-model="options"
@@ -487,20 +586,25 @@ async function submit() {
           </h2>
           <p class="muted">
             {{
-              review.collection
+              review.auto
                 ? t(
-                    '创建后无法切换为本地提交。请在管理页启动服务器采集。记录不完整时会暂停，名单锁定后自动进入开奖流程。',
-                    'The list source is fixed. Start server collection on the management page. Incomplete reads pause the draw. Locking starts the countdown automatically.',
+                    '创建后自动预约，截止后由服务器采集并锁定名单。读取不完整或登录失效时会暂停，请回到管理页处理。',
+                    'Creation schedules collection. The server locks the list after closing. If records are incomplete or sign-in expires, return to the management page.',
                   )
-                : review.filters?.followMode
+                : review.collection
                   ? t(
-                      '到预定轮次后自动生成随机排名。请用原帖作者账号在管理页核验关注，完成后公布中奖名单。',
-                      'The scheduled round determines the ranking. Sign in as the author and check follows on the management page to finalize winners.',
+                      '创建后无法切换为本地提交。请在管理页启动服务器采集。记录不完整时会暂停，名单锁定后自动进入开奖流程。',
+                      'The list source is fixed. Start server collection on the management page. Incomplete reads pause the draw. Locking starts the countdown automatically.',
                     )
-                  : t(
-                      `同一原帖可发起多场抽奖，请分享本场专属链接。参与截止后即可核对名单，确认名单约 ${waitLabel(review)}后自动开奖。`,
-                      `Each draw has its own link, even on the same post. Review the list once entries close. The draw runs automatically about ${waitLabel(review)} after you confirm the list.`,
-                    )
+                  : review.filters?.followMode
+                    ? t(
+                        '到预定轮次后自动生成随机排名。请用原帖作者账号在管理页核验关注，完成后公布中奖名单。',
+                        'The scheduled round determines the ranking. Sign in as the author and check follows on the management page to finalize winners.',
+                      )
+                    : t(
+                        `同一原帖可发起多场抽奖，请分享本场专属链接。参与截止后即可核对名单，确认名单约 ${waitLabel(review)}后自动开奖。`,
+                        `Each draw has its own link, even on the same post. Review the list once entries close. The draw runs automatically about ${waitLabel(review)} after you confirm the list.`,
+                      )
             }}
           </p>
           <div class="row">
@@ -533,9 +637,37 @@ async function submit() {
                 : time(rules.cutoff)
             }}</b>
           </div>
+          <div v-if="review.collection" class="row">
+            {{ t('开奖触发方式', 'Start collection') }}
+            <b>{{
+              review.auto
+                ? t('自动开奖', 'Automatic')
+                : t('手动启动', 'Manual start')
+            }}</b>
+          </div>
+          <p v-if="review.auto && review.filters?.follow" class="muted">
+            {{
+              t(
+                '核验关注需要原帖作者在管理页扫码登录，登录最长有效 1 小时。',
+                'For follow checks, the author must sign in on the management page. Sign-in lasts up to one hour.',
+              )
+            }}
+          </p>
           <div class="row draw-timing">
             {{ t('开奖方式', 'Draw timing') }}<b>{{ timingLabel(review) }}</b>
           </div>
+          <template v-if="review.drawAt">
+            <div class="row draw-timing">
+              {{ t('锁定随机数轮次', 'Fixed round') }}
+              <b>drand quicknet #{{ roundFor(review.drawAt, 0) }}</b>
+            </div>
+            <small>{{
+              t(
+                '若名单未能在预定轮次前锁定，本场将停止，不能补交或换轮。',
+                'If the list is not locked before this round, the draw stops. No late submissions or replacement round.',
+              )
+            }}</small>
+          </template>
           <label
             >{{ t('创建邀请码（按需填写）', 'Invitation if required')
             }}<input type="password" v-model="invite" autocomplete="off"

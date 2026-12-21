@@ -2397,6 +2397,11 @@ try {
     .getByRole('button', { name: '服务器采集', exact: true })
     .press('Enter')
   await see('无需插件')
+  await page.getByRole('button', { name: '手动启动' }).press('Enter')
+  assert.equal(
+    await page.getByRole('button', { name: '指定开奖时间' }).count(),
+    0,
+  )
   await fit()
   await page.getByText('下一步').click()
   await see('服务器直接采集')
@@ -2503,6 +2508,64 @@ try {
     await page.reload()
     await see('关注核验已结束')
     await see('名单来源 · 服务器直接采集')
+    await fit()
+
+    // A separate draw on the same test origin exercises the creation-time reservation.
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.goto(site + '/create')
+    await page.getByPlaceholder(/粘贴/).fill('78787878787')
+    await page.getByPlaceholder(/例如/).fill('定时自动开奖')
+    await page
+      .getByRole('button', { name: '服务器采集', exact: true })
+      .press('Enter')
+    await page
+      .getByRole('button', { name: '自动开奖', exact: true })
+      .press('Enter')
+    await page
+      .getByRole('button', { name: '指定开奖时间', exact: true })
+      .press('Enter')
+    const fixedTime = page.getByRole('textbox', { name: '指定开奖时间' })
+    const defaultTime = await fixedTime.inputValue()
+    await fixedTime.fill('2020-01-01 12:00')
+    await page.getByText('下一步').click()
+    await see('请指定有效的开奖时间')
+    await fixedTime.fill(defaultTime)
+    await see('创建时锁定')
+    await page.locator('.language').click()
+    await page.getByTitle('Toggle dark mode').click()
+    await see('Locked at creation')
+    await fit()
+    await page.locator('.language').click()
+    await page.getByText('下一步').click()
+    await see('锁定随机数轮次')
+    await fit()
+    await page.locator('form [type=checkbox]').check()
+    await page.getByText('锁定规则并创建抽奖').click()
+    await see('创建时已锁定轮次')
+    const auto = (await hosted.app.inject('/api/events')).json()[0]
+    assert.ok(auto.rules.auto && auto.rules.drawAt === atRound(auto.round))
+    const path = '/api/events/' + auto.id
+    const scheduled = (await hosted.app.inject(path)).json()
+    assert.equal(
+      (await hosted.app.inject(path + '/collection')).json().state,
+      'scheduled',
+    )
+    await page.goto(drawURL(scheduled, site))
+    await see('drand quicknet #' + auto.round)
+    await fit()
+    serverClock = auto.rules.drawAt
+    await hosted.tick()
+    await page.clock.setFixedTime(new Date(serverClock * 1000))
+    await page.reload()
+    await see('预定轮次前未锁定名单')
+    await page.goto(pathToFileURL(verifierFile).href)
+    await page.locator('.drop input').setInputFiles({
+      name: 'schedule.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(scheduled)),
+    })
+    await see('已核对预定时间、轮次和规则哈希')
+    await see('drand quicknet #' + auto.round)
     await fit()
   } finally {
     hosted.app.server.closeAllConnections()

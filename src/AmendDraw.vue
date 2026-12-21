@@ -49,6 +49,11 @@ const afterError = computed(() => {
       '请输入有效时间，格式为 YYYY-MM-DD HH:mm。',
       'Enter a valid time in YYYY-MM-DD HH:mm format.',
     )
+  if (event.rules.drawAt && seconds >= event.rules.drawAt)
+    return t(
+      '请选择预定开奖之前的时间。',
+      'Choose a time before the fixed draw.',
+    )
   if (seconds < min)
     return (
       t('最早可选时间为 ', 'Earliest time is ') + local(min).replace('T', ' ')
@@ -119,10 +124,20 @@ function submit() {
           :error="afterError"
         />
         <small>{{
-          t(
-            `参与截止时间不变。到时仍需手动确认名单，确认后约 ${waitLabel(event.rules)}${event.rules.filters?.followMode ? '生成随机排名' : '自动开奖'}。`,
-            `Entries close as planned. Confirm the list manually at or after this time. ${event.rules.filters?.followMode ? 'Ranking' : 'The draw'} follows about ${waitLabel(event.rules)} later.`,
-          )
+          event.rules.auto
+            ? event.rules.drawAt
+              ? t(
+                  '到时服务器将自动采集。预定轮次不变，请为锁定名单留足时间。',
+                  'Collection will start then. Allow time to lock the list before the unchanged round.',
+                )
+              : t(
+                  '到时服务器将自动采集，锁定名单后开始倒计时。',
+                  'Collection will start then. The countdown begins once the list locks.',
+                )
+            : t(
+                `参与截止时间不变。到时仍需手动确认名单，确认后约 ${waitLabel(event.rules)}${event.rules.filters?.followMode ? '生成随机排名' : '自动开奖'}。`,
+                `Entries close as planned. Confirm the list manually at or after this time. ${event.rules.filters?.followMode ? 'Ranking' : 'The draw'} follows about ${waitLabel(event.rules)} later.`,
+              )
         }}</small>
       </template>
       <template v-else>

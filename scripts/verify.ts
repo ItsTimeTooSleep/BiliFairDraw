@@ -31,7 +31,7 @@ try {
     e.result!.ranking.slice(e.rules.count),
   )
   console.log(
-    pin ? 'Matches supplied snapshot.' : 'No earlier snapshot supplied.',
+    pin ? 'Matches supplied evidence.' : 'No earlier snapshot supplied.',
     'Publication time, uniqueness and participation coverage require independent evidence.',
   )
 } catch (error) {
