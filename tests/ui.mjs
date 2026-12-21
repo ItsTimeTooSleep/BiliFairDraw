@@ -881,6 +881,7 @@ try {
   await page.locator('.language').click()
   await page.reload()
   await see('Draw details')
+  await see('The default wait is only 15 seconds')
   await fit()
   await page.setViewportSize({ width: 1200, height: 920 })
   await snap('english')
@@ -981,7 +982,8 @@ try {
       .getAttribute('target'),
     '_blank',
   )
-  await see('快速开奖 · 30 秒')
+  await see('快速开奖 · 15 秒')
+  await see('确认名单后只等 15 秒')
   async function checkFold(open, close, selector) {
     const field = page.locator(selector)
     await field.evaluate((el) => {
@@ -1906,8 +1908,8 @@ try {
   assert.equal(instant.rules.cutoff, clock)
   assert.equal(instant.registered, clock)
   assert.equal(instant.rules.prize, '')
-  assert.deepEqual(instant.rules.timing, { mode: 'quick', seconds: 30 })
-  await see('确认名单后约 30 秒')
+  assert.deepEqual(instant.rules.timing, { mode: 'quick', seconds: 15 })
+  await see('确认名单后约 15 秒')
   await see('快速开奖')
   await see('抽取 1 人')
   assert.equal(

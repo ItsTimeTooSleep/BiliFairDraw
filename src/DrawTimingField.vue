@@ -123,8 +123,8 @@ function label(key: DrawMode) {
         >{{
           mode === 'quick' && !expanded
             ? t(
-                '确认名单后只等 30 秒。想让观众有时间核对名单？建议选「公示后开奖」。',
-                'The default wait is only 30 seconds. Choose a notice period to give viewers time to check the list.',
+                `确认名单后只等 ${drawPresets.quick} 秒。想让观众有时间核对名单？建议选「公示后开奖」。`,
+                `The default wait is only ${drawPresets.quick} seconds. Choose a notice period to give viewers time to check the list.`,
               )
             : t(
                 '确认名单后开始倒计时。建议置顶公示，方便观众在开奖前保存快照。不公示也能正常开奖。',

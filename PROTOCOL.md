@@ -10,7 +10,7 @@
 
 - 同一来源可登记多场。来源 S 取动态数字 ID 或 BV 号。新版网页为每次独立创建生成 16 个随机字节，存为规则中的 instance（32 位小写十六进制）。活动 ID 为 `H(["BFD/2", S, instance])`。重试使用同一 instance、主办凭据和规则，重复请求不会增加场次。旧活动省略 instance，继续使用 `H(["BFD/2", S])`。规则 R 包含 source、title、prize、count、reserves、cutoff 和可选的 extraPrizes、filters、changes、timing。quicknet 的链哈希 Q、公钥和方案固定在 [协议实现](core/protocol.ts)。创世秒 G 为 1692803367，每轮间隔 3 秒。
 - 可以提前登记、创建时截止或截止后登记。要求 0 < cutoff < 4102444800 且 G ≤ registered < 4102444800。登记时 round = 0 表示尚未确定轮次。规则摘要为 `H(["BFD/2", ID, Q, D, R])`。
-- 等待秒数 D 取自 `timing.seconds`。`timing` 仅含 `mode` 和 `seconds` 两个字段。模式为 `quick`（网页默认，预设 30 秒）或 `notice`（预设 600 秒），两者都可设为 15 至 86400 的整数秒。创建后模式与等待时长均不可更改。兼容原版 BFD/2，缺少 `timing` 表示 `notice`、600 秒，创建接口也将此组合存为原版格式。置顶公示始终自愿。
+- 等待秒数 D 取自 `timing.seconds`。`timing` 仅含 `mode` 和 `seconds` 两个字段。模式为 `quick`（网页默认，预设 15 秒）或 `notice`（预设 600 秒），两者都可设为 15 至 86400 的整数秒。创建后模式与等待时长均不可更改。兼容原版 BFD/2，缺少 `timing` 表示 `notice`、600 秒，创建接口也将此组合存为原版格式。置顶公示始终自愿。
 - 创建接口接受 cutoff 为 "now"，在登记时将其替换为服务器记录的 registered 秒，后续存储、计算摘要及验算均使用整数。显式指定的截止秒原样保留。评论包含截止秒。登记时间由服务记录，外部时间戳不能证明规则在参与截止前已经公开。
 - 每条公开记录只包含 `{uid,id,time}`。每批至多十万条，同一 ID 对应不同 UID 或时间时拒绝。按下文规则筛选去重后，按 UID 数值升序排列得到名单 L。名单摘要为 `H(L)`。入选记录须覆盖全部奖项及候补。
 - 截止且满足已公开的延期约束后可确认一次名单。本地模式的冻结请求必须携带当前 rulesHash 和 entries。将 H(["BFD/2", ID, 规则摘要, 名单摘要]) 作为 SHA-256 消息摘要向 FreeTSA 申请 RFC 3161 时间戳。snapshot.timestamp 保存原始响应的 Base64。验证器核对签名证书指纹、证书有效期、CMS 签名、内容类型和消息摘要。证书指纹见 core/timestamp.ts。

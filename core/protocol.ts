@@ -21,7 +21,7 @@ export type Amendment = { reason: string } & (
   { after: number; bonus?: never } | { bonus: Prize; after?: never }
 )
 export const maxChanges = 32
-export const drawPresets = { quick: 30, notice: 600 } as const
+export const drawPresets = { quick: 15, notice: 600 } as const
 export type DrawMode = keyof typeof drawPresets
 export interface DrawTiming {
   mode: DrawMode
